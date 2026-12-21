@@ -32,6 +32,12 @@ spec:
             {{ end }}
             - '--host={{ .Values.host }}'
             - '--port={{ .Values.port }}'
+            {{- with .Values.allowedHosts }}
+            - {{ printf "--allowed-hosts=%s" . | quote }}
+            {{- end }}
+            {{- with .Values.allowedOrigins }}
+            - {{ printf "--allowed-origins=%s" . | quote }}
+            {{- end }}
           env:
             - name: ACCESS_KEY_ID
               valueFrom:

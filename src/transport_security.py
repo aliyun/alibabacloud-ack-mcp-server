@@ -1,123 +1,84 @@
-"""DNS rebinding protection for MCP server transports."""
+"""Validate Host and Origin before dispatching MCP HTTP requests."""
 
-from typing import Any
-from loguru import logger
+import re
+from ipaddress import IPv6Address, ip_address
+
 from pydantic import BaseModel, Field
-from starlette.requests import Request
-from fastmcp.server.middleware import Middleware, MiddlewareContext, CallNext
-import mcp.types as mt
-from fastmcp.server.dependencies import get_http_headers, get_http_request
-from fastmcp.exceptions import ValidationError
+from starlette.datastructures import Headers
+from starlette.responses import PlainTextResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-# logger = logging.getLogger(__name__)
+_LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+_DNS_LABEL = r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+_AUTHORITY = re.compile(rf"(\[[a-fA-F0-9:.]+\]|{_DNS_LABEL}(?:\.{_DNS_LABEL})*)(?::([0-9]{{1,5}}))?")
+
+
+def _valid_authority(value: str) -> bool:
+    match = _AUTHORITY.fullmatch(value)
+    if not match:
+        return False
+    host, port = match.groups()
+    if host.startswith("["):
+        try:
+            IPv6Address(host[1:-1])
+        except ValueError:
+            return False
+    return port is None or int(port) <= 65535
+
+
+def _matches_allowlist(value: str, allowed: set[str]) -> bool:
+    base, _, port = value.rpartition(":")
+    return value in allowed or (port.isdecimal() and f"{base}:*" in allowed)
 
 
 class TransportSecuritySettings(BaseModel):
-    """Settings for MCP transport security features.
-
-    These settings help protect against DNS rebinding attacks by validating
-    incoming request headers.
-    """
-
-    enable_dns_rebinding_protection: bool = Field(
-        default=True,
-        description="Enable DNS rebinding protection (recommended for production)",
-    )
-
-    allowed_hosts: list[str] = Field(
-        default=[],
-        description="List of allowed Host header values. Only applies when "
-        + "enable_dns_rebinding_protection is True.",
-    )
-
-    allowed_origins: list[str] = Field(
-        default=[],
-        description="List of allowed Origin header values. Only applies when "
-        + "enable_dns_rebinding_protection is True.",
-    )
+    bind_host: str = "127.0.0.1"
+    allowed_hosts: list[str] = Field(default_factory=list)
+    allowed_origins: list[str] = Field(default_factory=list)
 
 
-class TransportSecurityMiddleware(Middleware):
-    """Middleware to enforce DNS rebinding protection for MCP transport endpoints."""
+class TransportSecurityMiddleware:
+    def __init__(self, app: ASGIApp, settings: TransportSecuritySettings):
+        self.app = app
+        hosts = set(_LOOPBACK_HOSTS)
+        is_loopback = settings.bind_host.lower() == "localhost"
+        try:
+            bind_ip = ip_address(settings.bind_host)
+        except ValueError:
+            pass
+        else:
+            is_loopback = bind_ip.is_loopback
+            if not bind_ip.is_unspecified:
+                hosts.add(f"[{bind_ip}]" if bind_ip.version == 6 else str(bind_ip))
+        self.allowed_hosts = hosts | {f"{host}:*" for host in hosts} | {host.lower() for host in settings.allowed_hosts}
 
-    def __init__(self, settings: TransportSecuritySettings | None = None):
-        self.settings = settings or TransportSecuritySettings(enable_dns_rebinding_protection=True)
+        self.allowed_origins = set(settings.allowed_origins)
+        if not self.allowed_origins and is_loopback:
+            for scheme in ("http", "https"):
+                for host in _LOOPBACK_HOSTS:
+                    origin = f"{scheme}://{host}"
+                    self.allowed_origins.update((origin, f"{origin}:*"))
 
-    def _validate_origin(self, origin: str | None) -> bool:
-        """Validate the Origin header against allowed values."""
-        if not origin:
-            if self.settings.allowed_origins:
-                logger.warning("Missing Origin header when allowed_origins is configured")
-                return False
-            return True
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            headers = Headers(scope=scope)
+            hosts = headers.getlist("host")
+            if len(hosts) != 1 or not _valid_authority(hosts[0]) or not _matches_allowlist(
+                hosts[0].lower(), self.allowed_hosts
+            ):
+                await PlainTextResponse("Invalid Host header", status_code=421)(scope, receive, send)
+                return
 
-        if not self.settings.allowed_origins:
-            return True
+            origins = headers.getlist("origin")
+            if origins:
+                scheme, _, authority = origins[0].partition("://")
+                if (
+                    len(origins) != 1
+                    or scheme not in ("http", "https")
+                    or not _valid_authority(authority)
+                    or not _matches_allowlist(origins[0], self.allowed_origins)
+                ):
+                    await PlainTextResponse("Invalid Origin header", status_code=403)(scope, receive, send)
+                    return
 
-        # Check exact match first
-        if origin in self.settings.allowed_origins:
-            return True
-
-        # Check wildcard port patterns
-        for allowed in self.settings.allowed_origins:
-            if allowed.endswith(":*"):
-                base_origin = allowed[:-2]
-                scheme_host, _, port_part = origin.rpartition(":")
-                if scheme_host == base_origin and port_part.isdigit():
-                    return True
-
-        logger.warning(f"Invalid Origin header: {origin}")
-        return False
-
-    def _validate_host(self, host: str | None) -> bool:
-        """Validate the Host header against allowed values."""
-        if not host:
-            if self.settings.allowed_hosts:
-                logger.warning("Missing Host header when allowed_hosts is configured")
-                return False
-            return True
-        if not self.settings.allowed_hosts:
-            return True
-        if host in self.settings.allowed_hosts:
-            return True
-        for allowed in self.settings.allowed_hosts:
-            if allowed.endswith(":*"):
-                base = allowed[:-2]
-                host_part, _, port_part = host.rpartition(":")
-                if host_part == base and port_part.isdigit():
-                    return True
-        logger.warning(f"Invalid Host header: {host}")
-        return False
-
-    async def validate_request(self, request: Request) -> str | None:
-        """Validate request headers for DNS rebinding protection.
-
-        Returns None if validation passes, or an error message if validation fails.
-        """
-        # Skip remaining validation if DNS rebinding protection is disabled
-        if not self.settings.enable_dns_rebinding_protection:
-            return None
-
-        # Validate Origin header
-        origin = request.headers.get("origin")
-        if not self._validate_origin(origin):
-            return "Invalid Origin header"
-
-        # Validate Host header
-        host = request.headers.get("host")
-        if not self._validate_host(host):
-            return "Invalid Host header"
-
-        return None
-
-    async def on_request(
-        self,
-        context: MiddlewareContext[mt.Request[Any, Any]],
-        call_next: CallNext[mt.Request[Any, Any], Any],
-    ) -> Any:
-        request = get_http_request()
-        logger.debug(f"Request Headers: {request.headers}")
-        err = await self.validate_request(request)
-        if err:
-            raise ValidationError(err)
-        return await call_next(context)
+        await self.app(scope, receive, send)

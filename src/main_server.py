@@ -26,6 +26,7 @@ import sys
 from typing import Dict, Any, Optional, Literal
 from loguru import logger
 from fastmcp import FastMCP
+from starlette.middleware import Middleware
 
 from ack_audit_log_handler import ACKAuditLogHandler
 from ack_controlplane_log_handler import ACKControlPlaneLogHandler
@@ -272,6 +273,12 @@ def main():
         help="Comma-separated list of allowed origins for Origin header validation (env: ALLOWED_ORIGINS)"
     )
     parser.add_argument(
+        "--allowed-hosts",
+        type=str,
+        default=os.environ.get("ALLOWED_HOSTS", ""),
+        help="Comma-separated list of additional trusted Host authorities (env: ALLOWED_HOSTS)"
+    )
+    parser.add_argument(
         "--version",
         "-v",
         action="version",
@@ -408,7 +415,7 @@ def main():
     if args.transport in ("http", "sse") and args.host not in ("127.0.0.1", "localhost", "::1"):
         logger.warning(
             f"Binding to non-loopback address {args.host} without authentication configured. "
-            f"This exposes the server to the network. Use --allowed-origins to restrict access."
+            "Use an authenticated reverse proxy and configure trusted Hosts and Origins."
         )
 
     # 验证必要的配置
@@ -446,23 +453,23 @@ def main():
         if args.transport == "stdio":
             logger.info("Starting stdio server...")
             main_server.run()
-        elif args.transport == "http" or args.transport == "sse":
-            # Parse allowed origins for Origin header validation
-            allowed_origins = (
-                [o.strip() for o in args.allowed_origins.split(",") if o.strip()] if args.allowed_origins else []
+        elif args.transport in ("http", "sse"):
+            security = TransportSecuritySettings(
+                bind_host=args.host,
+                allowed_hosts=[value.strip() for value in args.allowed_hosts.split(",") if value.strip()],
+                allowed_origins=[value.strip() for value in args.allowed_origins.split(",") if value.strip()],
             )
-
-            logger.info(f"Origin validation enabled with allowed origins: {allowed_origins}")
-            main_server.add_middleware(TransportSecurityMiddleware(
-                settings=TransportSecuritySettings(
-                    enable_dns_rebinding_protection=True,
-                    allowed_origins=allowed_origins,
-                )))
+            logger.info(
+                "HTTP header validation enabled (Host: {}; Origin: {})",
+                "default plus configured entries" if security.allowed_hosts else "bind-based default",
+                "configured allowlist" if security.allowed_origins else "bind-based default",
+            )
             logger.info(f"Server will be available at http://{args.host}:{args.port}")
             main_server.run(
                 transport=args.transport,
                 host=args.host,
                 port=args.port,
+                middleware=[Middleware(TransportSecurityMiddleware, settings=security)],
             )
 
     except KeyboardInterrupt:

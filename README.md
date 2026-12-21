@@ -440,13 +440,14 @@ python -m src.main_server --transport sse --host 127.0.0.1 --port 8000
 | `--transport` | 传输模式             | stdio / sse / http |
 | `--host` | 绑定主机             | localhost          |
 | `--port` | 端口号              | 8000               |
-| `--allowed-origins` | 允许的 Origin 白名单 | 无（本地模式自动允许 localhost） |
+| `--allowed-origins` | 允许的 Origin 白名单 | 回环绑定时仅允许回环来源，其他绑定默认拒绝所有携带 Origin 的请求 |
+| `--allowed-hosts` | 额外信任的 Host 白名单 | 默认仅信任回环地址及具体绑定 IP |
 
 ### 3.6 安全注意事项
 
-- 服务默认绑定 `127.0.0.1`，仅允许本地访问。如需暴露到网络，请配合 `--allowed-origins` 参数配置 Origin 白名单。
-- 服务内置了 Origin 头校验中间件，符合 MCP 2025-03-26 规范要求，可防御 DNS Rebinding 攻击。
-- **注意：** 当服务绑定到非 localhost 地址（如 `0.0.0.0`）且未配置 `--allowed-origins` 时，所有带 Origin 头的请求将被拒绝（403 Forbidden）。生产环境部署前请务必通过 `--allowed-origins` 或 `ALLOWED_ORIGINS` 环境变量配置 Origin 白名单。
+- 服务默认绑定 `127.0.0.1`，仅允许本地访问。HTTP/SSE 会在路由前检查 Host 和 Origin；无效 Host 返回 421，无效 Origin 返回 403。未发送 Origin 的客户端仍须使用可信 Host。
+- 通过 Service、Ingress 或代理访问时，使用 `--allowed-hosts` 或 `ALLOWED_HOSTS` 配置后端实际收到的 Host（包括客户端发送的端口，如有）。
+- 非回环绑定（如 `0.0.0.0`）默认拒绝所有携带 Origin 的请求。需要浏览器访问时，通过 `--allowed-origins` 或 `ALLOWED_ORIGINS` 配置可信来源。白名单不能代替认证。
 - 当前版本未内置 MCP 级别的认证或授权机制。生产环境部署建议配合反向代理、API Gateway 或 Kubernetes NetworkPolicy 等方式增加认证和网络隔离。
 - 完整安全指南请参考 [SECURITY.md](./SECURITY.md)。
 
