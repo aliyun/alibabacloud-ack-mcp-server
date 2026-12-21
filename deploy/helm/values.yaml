@@ -19,8 +19,8 @@ allowedHosts: ""
 allowedOrigins: ""
 
 image:
-  registry: registry-cn-beijing.ack.aliyuncs.com/acs/ack-mcp-server
-  tag: "v1.1.0-4e2343f-aliyun"
+  registry: registry-cn-hangzhou.ack.aliyuncs.com/dev/ack-mcp-server
+  tag: "v1.2.0-a44c21f-aliyun"
   pullPolicy: Always
 
 # Probes (disabled as per requirements)
