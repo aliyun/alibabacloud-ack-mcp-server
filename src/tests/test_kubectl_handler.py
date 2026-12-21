@@ -46,6 +46,62 @@ class DummyCompleted:
         self.stderr = stderr
 
 
+@pytest.mark.parametrize("allow_write", [False, True])
+@pytest.mark.parametrize("options", [
+    ("-s", "placeholder"),
+    ("-s=placeholder",),
+    ("-splaceholder",),
+    ("-As", "placeholder"),
+    ("--", "-s=placeholder"),
+    ("--server", "placeholder"),
+    ("--certificate-authority", "placeholder"),
+    ("--tls-server-name=placeholder",),
+    ("--tls_server_name=placeholder",),
+    ("--kubeconfig=placeholder",),
+])
+def test_runner_rejects_connection_overrides(monkeypatch, allow_write, options):
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("Forbidden arguments reached subprocess.run")
+
+    monkeypatch.setattr(module_under_test.subprocess, "run", unexpected_run)
+    runner = module_under_test.KubectlRunner("unused-kubeconfig", allow_write=allow_write)
+
+    result = runner.run("get", "pods", *options)
+
+    assert result["exit_code"] == 1
+    assert result["stdout"] == ""
+    assert result["stderr"].startswith("Forbidden flag(s) not allowed:")
+
+
+@pytest.mark.parametrize(("allow_write", "args"), [
+    (False, ("get", "pods", "-A", "-o", "json")),
+    (False, ("get", "pods", "-n", "kube-system", "-l=app=stats")),
+    (False, ("get", "pods", "-n=kube-system")),
+    (True, ("apply", "-f", "manifest.yaml")),
+])
+def test_runner_preserves_allowed_options(monkeypatch, allow_write, args):
+    def fake_run(argv, **kwargs):
+        assert argv == ["kubectl", *args]
+        assert kwargs["shell"] is False
+        assert kwargs["env"]["KUBECONFIG"] == "trusted-kubeconfig"
+        return DummyCompleted()
+
+    monkeypatch.setattr(module_under_test.subprocess, "run", fake_run)
+    runner = module_under_test.KubectlRunner("trusted-kubeconfig", allow_write=allow_write)
+
+    assert runner.run(*args)["exit_code"] == 0
+
+
+def test_runner_preserves_readonly_write_guard(monkeypatch):
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("Write command reached subprocess.run in read-only mode")
+
+    monkeypatch.setattr(module_under_test.subprocess, "run", unexpected_run)
+    runner = module_under_test.KubectlRunner("unused-kubeconfig")
+
+    assert "not allowed in read-only mode" in runner.run("apply", "-f", "manifest.yaml")["stderr"]
+
+
 @pytest.mark.asyncio
 async def test_kubectl_tool_success(monkeypatch):
     def fake_run(*args, **kwargs):

@@ -4,6 +4,7 @@
   - [报告安全问题](#报告安全问题)
   - [漏洞管理计划](#漏洞管理计划)
     - [关键更新和安全通知](#关键更新和安全通知)
+  - [Kubectl Connection Settings](#kubectl-connection-settings)
   - [Network Security Configuration](#network-security-configuration)
     - [Host Binding](#host-binding)
     - [DNS Rebinding Protection](#dns-rebinding-protection)
@@ -25,6 +26,10 @@
 1. GitHub Security Alerts
 2. [Dependabot](https://dependabot.com/) 依赖更新
 3. 自动化的Trivy安全扫描
+
+## Kubectl Connection Settings
+
+`ack_kubectl` uses the kubeconfig selected by the server. It rejects caller-supplied overrides for the API server, credentials, and TLS trust settings in both read-only and write modes. Use a separate argument or `=` for benign short-option values (e.g., `-n kube-system` or `-n=kube-system`); compact forms may be rejected if the value looks like a restricted shorthand.
 
 ## Network Security Configuration
 

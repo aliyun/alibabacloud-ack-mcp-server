@@ -25,7 +25,7 @@ _READONLY_COMMANDS = frozenset({
 _FORBIDDEN_KUBECTL_FLAGS = frozenset({
     '--kubeconfig', '--server', '--token', '--client-certificate', '--client-key',
     '--as', '--as-group', '--user', '--cluster', '--context',
-    '--insecure-skip-tls-verify', '--raw',
+    '--certificate-authority', '--tls-server-name', '--insecure-skip-tls-verify', '--raw',
 })
 _INTERACTIVE_FLAGS = frozenset({'-i', '-t', '--stdin', '--tty'})
 _WORKLOAD_TYPES = frozenset({'deployment', 'statefulset', 'daemonset', 'replicaset'})
@@ -66,8 +66,11 @@ def validate_workload_type(workload_type: str) -> str:
 def _is_forbidden_flag(token: str) -> bool:
     if not token.startswith('-'):
         return False
-    normalized = token.lstrip('-').split('=', 1)[0]
-    return normalized in _FORBIDDEN_FLAGS_NORMALIZED
+    name = token.lstrip('-').split('=', 1)[0]
+    if name.replace('_', '-') in _FORBIDDEN_FLAGS_NORMALIZED:
+        return True
+    # shortcut: also reject ambiguous attached values, until shorthand arity can be resolved reliably.
+    return not token.startswith('--') and 's' in name
 
 
 def _is_interactive_flag(token: str) -> bool:
