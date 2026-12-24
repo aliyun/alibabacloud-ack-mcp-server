@@ -24,7 +24,7 @@ _READONLY_COMMANDS = frozenset({
 })
 _FORBIDDEN_KUBECTL_FLAGS = frozenset({
     '--kubeconfig', '--server', '--token', '--client-certificate', '--client-key',
-    '--as', '--as-group', '--user', '--cluster', '--context',
+    '--as', '--as-group', '--as-uid', '--user', '--cluster', '--context', '--proxy-url',
     '--certificate-authority', '--tls-server-name', '--insecure-skip-tls-verify', '--raw',
 })
 _INTERACTIVE_FLAGS = frozenset({'-i', '-t', '--stdin', '--tty'})
