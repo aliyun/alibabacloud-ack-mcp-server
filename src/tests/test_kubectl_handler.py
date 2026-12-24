@@ -646,3 +646,13 @@ def test_redact_command_masks_secret_subcommand_value_flags():
         "create deployment app --env=***"
     assert redact("create deployment app --env PASSWORD=hunter2") == \
         "create deployment app --env ***"
+
+
+def test_redact_command_masks_patch_payload():
+    redact = module_under_test._redact_command
+    payload = '{"stringData":{"password":"hunter2"}}'
+    assert redact(f'patch secret x --patch {payload}') == "patch secret x --patch ***"
+    assert redact(f'patch secret x -p {payload}') == "patch secret x -p ***"
+    assert redact(f"patch secret x -p{payload}") == "patch secret x -p***"
+    # -p is a boolean for logs, so it must not swallow the next token there.
+    assert redact("logs pod -p --timestamps") == "logs pod -p --timestamps"

@@ -133,10 +133,13 @@ def _is_interactive_flag(token: str) -> bool:
 
 # Value-bearing flags of kubectl create secret / create deployment that carry
 # credentials or env-var payloads; their values never belong in logs/responses.
+# `patch` payloads can embed secret material (e.g. stringData) and get the same
+# treatment.
 _SECRET_VALUE_FLAGS = _FORBIDDEN_FLAGS_NORMALIZED | {
     'from-literal',
     'docker-password', 'docker-username', 'docker-email', 'docker-server',
     'env',
+    'patch',
 }
 
 
@@ -151,6 +154,7 @@ def _redact_command(command: str) -> str:
         return "<redacted: unparseable command>"
     out: list[str] = []
     masked = False
+    subcommand = tokens[0] if tokens else ""
     i = 0
     while i < len(tokens):
         token = tokens[i]
@@ -167,18 +171,22 @@ def _redact_command(command: str) -> str:
                         i += 1
                 i += 1
                 continue
-        elif token.startswith('-') and 's' in _short_flag_letters(token):
-            masked = True
+        elif token.startswith('-'):
             letters = _short_flag_letters(token)
-            if len(token.lstrip('-')) > len(letters):
-                out.append(f"-{letters}***")
-            else:
-                out.append(token)
-                if i + 1 < len(tokens):
-                    out.append("***")
-                    i += 1
-            i += 1
-            continue
+            # -p carries the patch payload (which can embed secret material)
+            # but only for the patch subcommand; for logs it is a boolean.
+            secret_short = 's' in letters or ('p' in letters and subcommand == "patch")
+            if secret_short:
+                masked = True
+                if len(token.lstrip('-')) > len(letters):
+                    out.append(f"-{letters}***")
+                else:
+                    out.append(token)
+                    if i + 1 < len(tokens):
+                        out.append("***")
+                        i += 1
+                i += 1
+                continue
         out.append(token)
         i += 1
     return " ".join(out) if masked else command
