@@ -29,7 +29,7 @@
 
 ## Kubectl Connection Settings
 
-`ack_kubectl` uses the kubeconfig selected by the server. It rejects caller-supplied overrides for the API server, credentials, and TLS trust settings in both read-only and write modes. Use a separate argument or `=` for benign short-option values (e.g., `-n kube-system` or `-n=kube-system`); compact forms may be rejected if the value looks like a restricted shorthand.
+`ack_kubectl` uses the kubeconfig selected by the server. It rejects caller-supplied overrides for the API server, credentials, and TLS trust settings in both read-only and write modes. Benign short-option values work in any form (e.g., `-n kube-system`, `-n=kube-system`, or `-nmonitoring-system`); only actual restricted shorthands such as `-s` are rejected.
 
 ## Network Security Configuration
 
