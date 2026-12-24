@@ -21,7 +21,7 @@ allowedOrigins: ""
 
 image:
   registry: registry-cn-beijing.ack.aliyuncs.com/acs/ack-mcp-server
-  tag: "v1.2.0-f0a340e-aliyun"
+  tag: "v1.2.0-688b8ba-aliyun"
   pullPolicy: Always
 
 # Probes (disabled as per requirements)
