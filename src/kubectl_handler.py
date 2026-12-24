@@ -210,6 +210,12 @@ class KubectlRunner:
     def _check_security(self, tokens: list[str]) -> str | None:
         if tokens and tokens[0] in {"config", "proxy"}:
             return f"The kubectl {tokens[0]} subcommand is not allowed"
+        # kubectl also accepts global flags before the subcommand, which would
+        # bypass every tokens[0]-based check below (e.g. '--namespace default
+        # config view'); leading flags have no legitimate use for this tool.
+        if tokens and tokens[0].startswith("-"):
+            return "Global flags before the subcommand are not supported; start with the kubectl subcommand (e.g. 'get pods')"
+
         # Everything after kubectl's `--` separator is positional (e.g. the
         # container command for exec), not kubectl flags; don't scan it. But
         # pflag consumes a `--` immediately after a value-taking flag as that

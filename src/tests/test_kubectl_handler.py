@@ -80,6 +80,26 @@ def test_runner_rejects_connection_overrides(monkeypatch, allow_write, options):
 
 
 @pytest.mark.parametrize(("allow_write", "args"), [
+    # kubectl accepts global flags before the subcommand, which would bypass
+    # every tokens[0]-based check; leading flags are rejected outright.
+    (True, ("--namespace", "default", "config", "view", "--minify", "--flatten")),
+    (True, ("-n", "default", "port-forward", "pod/pod", "8888:80")),
+    (False, ("-v=8", "get", "pods")),
+])
+def test_runner_rejects_leading_global_flags(monkeypatch, allow_write, args):
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("Leading global flag reached subprocess.run")
+
+    monkeypatch.setattr(module_under_test.subprocess, "run", unexpected_run)
+    runner = module_under_test.KubectlRunner("unused-kubeconfig", allow_write=allow_write)
+
+    result = runner.run(*args)
+
+    assert result["exit_code"] == 1
+    assert "Global flags before the subcommand" in result["stderr"]
+
+
+@pytest.mark.parametrize(("allow_write", "args"), [
     # pflag consumes a `--` right after a value-taking flag as that flag's
     # value, so the tokens after it are live flags; the guard must fail closed.
     (False, ("get", "pods", "-o", "--", "-s=placeholder")),
