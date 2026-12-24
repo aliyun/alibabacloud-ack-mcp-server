@@ -81,6 +81,10 @@ def test_runner_rejects_connection_overrides(monkeypatch, allow_write, options):
     (False, ("get", "pods", "-A", "-o", "json")),
     (False, ("get", "pods", "-n", "kube-system", "-l=app=stats")),
     (False, ("get", "pods", "-n=kube-system")),
+    (False, ("get", "pods", "-ojson")),
+    (False, ("get", "pods", "-nmonitoring-system")),
+    (False, ("get", "pods", "-Anmonitoring-system")),
+    (False, ("get", "pods", "-A", "-w")),
     (True, ("apply", "-f", "manifest.yaml")),
 ])
 def test_runner_preserves_allowed_options(monkeypatch, allow_write, args):

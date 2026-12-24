@@ -30,6 +30,9 @@ _FORBIDDEN_KUBECTL_FLAGS = frozenset({
 _INTERACTIVE_FLAGS = frozenset({'-i', '-t', '--stdin', '--tty'})
 _WORKLOAD_TYPES = frozenset({'deployment', 'statefulset', 'daemonset', 'replicaset'})
 _FORBIDDEN_FLAGS_NORMALIZED = frozenset(f.lstrip('-') for f in _FORBIDDEN_KUBECTL_FLAGS)
+# kubectl shorthands that never consume a value; every other shorthand takes one,
+# so the rest of an attached form like -ojson is a value, not more flags.
+_BOOL_SHORT_FLAGS = frozenset('Ahitw')
 
 
 def validate_kubernetes_name(name: str, context: str = "resource") -> str:
@@ -63,21 +66,34 @@ def validate_workload_type(workload_type: str) -> str:
     return normalized
 
 
+def _short_flag_letters(token: str) -> str:
+    """Leading shorthand flag letters of a single-dash token; stops at the first
+    value-taking or unknown shorthand, whose remainder is an attached value."""
+    letters = []
+    for ch in token.lstrip('-'):
+        if ch != 's' and ch not in _BOOL_SHORT_FLAGS:
+            break
+        letters.append(ch)
+        if ch == 's':
+            break
+    return ''.join(letters)
+
+
 def _is_forbidden_flag(token: str) -> bool:
     if not token.startswith('-'):
         return False
     name = token.lstrip('-').split('=', 1)[0]
     if name.replace('_', '-') in _FORBIDDEN_FLAGS_NORMALIZED:
         return True
-    # shortcut: also reject ambiguous attached values, until shorthand arity can be resolved reliably.
-    return not token.startswith('--') and 's' in name
+    return not token.startswith('--') and 's' in _short_flag_letters(token)
 
 
 def _is_interactive_flag(token: str) -> bool:
     if token in _INTERACTIVE_FLAGS:
         return True
-    if token.startswith('-') and not token.startswith('--') and 'i' in token and 't' in token:
-        return True
+    if token.startswith('-') and not token.startswith('--'):
+        letters = _short_flag_letters(token)
+        return 'i' in letters or 't' in letters
     return False
 
 
