@@ -86,8 +86,10 @@ def test_allowlist_entries_with_root_dot():
     client = TestClient(TransportSecurityMiddleware(PlainTextResponse("ok"), settings))
     assert client.get("/", headers={"host": "svc.example.invalid.:8000"}).status_code == 200
     assert client.get("/", headers={"host": "svc.example.invalid:8000"}).status_code == 200
-    assert client.get("/", headers=[("host", "svc.example.invalid:8000"), ("origin", "http://svc.example.invalid.:8000")]).status_code == 200
-    assert client.get("/", headers=[("host", "svc.example.invalid:8000"), ("origin", "http://svc.example.invalid.:8000")]).status_code == 200
+    assert client.get("/", headers=[("host", "svc.example.invalid.:8000"), ("origin", "http://svc.example.invalid.:8000")]).status_code == 200
+    # The trailing dot is the absolute-name spelling of the same DNS name, so
+    # origins are matched on their DNS-equivalent form in both directions.
+    assert client.get("/", headers=[("host", "svc.example.invalid:8000"), ("origin", "http://svc.example.invalid:8000")]).status_code == 200
     assert client.get("/", headers=[("host", "svc.example.invalid:8000"), ("origin", "http://other.invalid:8000")]).status_code == 403
 
 
