@@ -330,7 +330,7 @@ class PrometheusHandler:
                 
             except httpx.HTTPStatusError as e:
                 api_duration = int(time.time() * 1000) - api_start
-                error_msg = f"Prometheus API error: {e.response.status_code} - {e.response.text}"
+                error_msg = redact_url(f"Prometheus API error: {e.response.status_code} - {e.response.text[:500]}")
                 execution_log.api_calls.append({
                     "api": "PrometheusQuery",
                     "endpoint": redact_url(url),
@@ -354,7 +354,7 @@ class PrometheusHandler:
                 }
             except Exception as e:
                 api_duration = int(time.time() * 1000) - api_start
-                error_msg = f"Failed to query Prometheus: {str(e)}"
+                error_msg = redact_url(f"Failed to query Prometheus: {str(e)[:500]}")
                 execution_log.api_calls.append({
                     "api": "PrometheusQuery",
                     "endpoint": redact_url(url),
