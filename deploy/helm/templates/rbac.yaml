@@ -17,16 +17,16 @@ rules:
 {{- end }}
 - apiGroups: [""]
   resources: ["pods", "pods/log", "services", "endpoints", "persistentvolumeclaims", "events", "configmaps"]
-  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  verbs: ["get", "list", "watch"{{ if .Values.allowWrite }}, "create", "update", "patch", "delete"{{ end }}]
 - apiGroups: ["apps"]
   resources: ["deployments", "daemonsets", "replicasets", "statefulsets"]
-  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  verbs: ["get", "list", "watch"{{ if .Values.allowWrite }}, "create", "update", "patch", "delete"{{ end }}]
 - apiGroups: ["batch"]
   resources: ["jobs", "cronjobs"]
-  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  verbs: ["get", "list", "watch"{{ if .Values.allowWrite }}, "create", "update", "patch", "delete"{{ end }}]
 - apiGroups: ["networking.k8s.io"]
   resources: ["networkpolicies", "ingresses"]
-  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  verbs: ["get", "list", "watch"{{ if .Values.allowWrite }}, "create", "update", "patch", "delete"{{ end }}]
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1

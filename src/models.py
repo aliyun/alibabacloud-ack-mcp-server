@@ -9,18 +9,23 @@ import re
 # Context variable to control execution_log output per request/handler
 enable_execution_log_ctx = contextvars.ContextVar('enable_execution_log', default=False)
 
-_URL_RE = re.compile(r'https?://[^\s"\']+')
+_URL_RE = re.compile(r'https?://[^\s"\']+', re.IGNORECASE)
 
 
 def redact_url(url: str) -> str:
-    """Mask host tokens and query strings so logged URLs cannot leak embedded access tokens."""
+    """Mask host tokens, query strings, and fragments so logged URLs cannot leak embedded access tokens."""
     def _redact(match: re.Match) -> str:
         raw = match.group(0)
         scheme, _, rest = raw.partition("://")
         host, slash, tail = rest.partition("/")
-        path, question, _query = tail.partition("?")
+        path_and_query, hash_sep, _fragment = tail.partition("#")
+        path, question, _query = path_and_query.partition("?")
         redacted_path = "/".join("***" if len(seg) > 16 else seg for seg in path.split("/"))
-        return f"{scheme}://***{slash}{redacted_path}" + ("?***" if question else "")
+        return (
+            f"{scheme.lower()}://***{slash}{redacted_path}"
+            + ("?***" if question else "")
+            + ("#***" if hash_sep else "")
+        )
     return _URL_RE.sub(_redact, url)
 
 
