@@ -37,13 +37,16 @@ _FORBIDDEN_FLAGS_NORMALIZED = frozenset(f.lstrip('-') for f in _FORBIDDEN_KUBECT
 # attached form like -ojson is a value, not more flags. A cluster containing s
 # after these letters (e.g. -fs, -fsecret.yaml) cannot be told apart from the
 # --server shorthand without command-specific tables, so it is rejected.
-_CONTINUING_SHORT_FLAGS = frozenset('AhitwRpf')
+_CONTINUING_SHORT_FLAGS = frozenset('AhitwRpfq')
 # Long kubectl flags that take no value; a bare unknown long flag is assumed
 # to take one, so a `--` right after it is treated as consumed (see
 # _check_security) rather than as the positional-argument separator.
 _BOOL_LONG_FLAGS = frozenset({
     'all', 'all-namespaces', 'follow', 'ignore-not-found', 'previous',
     'recursive', 'show-labels', 'stdin', 'timestamps', 'tty', 'watch', 'watch-only',
+    # exec's -q/--quiet is a no-value boolean in every kubectl subcommand that
+    # offers it, so it must not swallow the `--` separator as its value.
+    'quiet',
 })
 
 

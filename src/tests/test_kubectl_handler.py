@@ -114,6 +114,10 @@ def test_runner_rejects_dashdash_consumed_as_flag_value(monkeypatch, allow_write
     (False, ("get", "pods", "--", "-s=placeholder")),
     (True, ("exec", "pod", "-c", "container", "--", "grep", "-iv")),
     (True, ("exec", "pod", "--container", "x", "--", "env")),
+    # exec's -q/--quiet are no-value booleans: they must not be mistaken for
+    # value-taking flags that swallow the `--` separator.
+    (True, ("exec", "pod", "--quiet", "--", "env")),
+    (True, ("exec", "pod", "-q", "--", "env")),
     (True, ("apply", "-f", "manifest.yaml")),
     (True, ("apply", "-fmanifest.yaml")),
     (True, ("exec", "pod", "--", "grep", "-iv")),
