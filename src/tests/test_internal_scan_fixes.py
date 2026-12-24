@@ -97,3 +97,52 @@ def test_log_to_logger_respects_execution_log_switch():
             enable_execution_log_ctx.reset(token)
     finally:
         loguru.logger.remove(handler_id)
+
+
+def _log_with_secret():
+    return ExecutionLog(
+        messages=["Resolved endpoint https://secret-host.example.com:9090/api/v1/query?token=abc"],
+        api_calls=[{"url": "https://secret-host.example.com:9090/api/v1/query?token=abc", "status": 200}],
+    )
+
+
+def test_execution_log_serialization_is_redacted():
+    data = _log_with_secret().model_dump()
+    dumped = str(data)
+    assert "secret-host.example.com" not in dumped
+    assert "token=abc" not in dumped
+    assert "https://***/api/v1/query?***" in dumped
+
+
+def test_output_model_execution_log_response_is_redacted():
+    from models import BaseOutputModel
+
+    class Out(BaseOutputModel):
+        result: str = "ok"
+
+    token = enable_execution_log_ctx.set(True)
+    try:
+        out = Out(execution_log=_log_with_secret())
+        data = out.model_dump()
+    finally:
+        enable_execution_log_ctx.reset(token)
+
+    assert "execution_log" in data
+    dumped = str(data["execution_log"])
+    assert "secret-host.example.com" not in dumped
+    assert "token=abc" not in dumped
+
+
+def test_dict_error_response_execution_log_is_redacted():
+    import json
+    from pydantic import TypeAdapter
+
+    token = enable_execution_log_ctx.set(True)
+    try:
+        body = {"error_code": "X", "error_message": "boom", "execution_log": _log_with_secret()}
+        dumped = json.dumps(body, default=TypeAdapter(ExecutionLog).dump_python)
+    finally:
+        enable_execution_log_ctx.reset(token)
+
+    assert "secret-host.example.com" not in dumped
+    assert "token=abc" not in dumped

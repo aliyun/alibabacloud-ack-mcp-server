@@ -49,6 +49,13 @@ class ExecutionLog(BaseModel):
     error: Optional[str] = Field(None, description="Error message if execution failed")
     metadata: Dict[str, Any] = Field(default_factory=dict, description="Additional context-specific metadata")
 
+    @model_serializer(mode='wrap', when_used='always')
+    def _serialize_redacted(self, serializer, info):
+        # Serialized execution logs (tool responses, dict error bodies) get the
+        # same URL redaction as the logger, so opt-in diagnostics never echo
+        # raw endpoint URLs or query strings to the caller.
+        return _redact_obj(serializer(self))
+
     def log_to_logger(self):
         """Log ExecutionLog details to logger for monitoring and debugging"""
         if not enable_execution_log_ctx.get():
