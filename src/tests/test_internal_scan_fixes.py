@@ -164,3 +164,24 @@ def test_removed_credential_flags_rejected_without_echo(monkeypatch, capsys, arg
     assert "AKIAFAKEID123" not in stderr
     assert "FAKESECRET" not in stderr
     assert "ACCESS_KEY_ID" in stderr
+
+
+@pytest.mark.parametrize("argv_suffix", [
+    # argparse resolves unambiguous long-option prefixes, so abbreviations of
+    # the removed credential flags reach the generic parser error path.
+    ["--access-key-i=AKIAFAKEID123"],
+    ["--access-key-i", "AKIAFAKEID123"],
+    ["--access-key-sec", "FAKESECRET"],
+    ["--access-key-sec=FAKESECRET"],
+])
+def test_abbreviated_unknown_args_rejected_without_echo(monkeypatch, capsys, argv_suffix):
+    import main_server
+
+    monkeypatch.setattr(main_server, "DOTENV_AVAILABLE", False)
+    monkeypatch.setattr(sys, "argv", ["main_server"] + argv_suffix)
+    with pytest.raises(SystemExit) as exc:
+        main_server.main()
+    assert exc.value.code == 2
+    stderr = capsys.readouterr().err
+    assert "AKIAFAKEID123" not in stderr
+    assert "FAKESECRET" not in stderr

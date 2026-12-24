@@ -185,8 +185,15 @@ def main():
     if DOTENV_AVAILABLE:
         load_dotenv()
         logger.info("Loaded configuration from .env file")
-    
-    parser = argparse.ArgumentParser(
+
+    class _SafeArgumentParser(argparse.ArgumentParser):
+        # argparse's default error path echoes the offending argv (e.g.
+        # "unrecognized arguments: --access-key-i=SECRET"); startup errors must
+        # never echo values, so report a fixed message instead.
+        def error(self, message):
+            self.exit(2, f"{self.usage}\nerror: invalid arguments (values hidden); run with --help\n")
+
+    parser = _SafeArgumentParser(
         description="AlibabaCloud Container Service Main MCP Server with Microservices Architecture"
     )
     parser.add_argument(
