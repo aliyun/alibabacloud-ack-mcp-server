@@ -44,7 +44,7 @@ By default, the server binds to `127.0.0.1` (localhost), which only allows local
 
 The server checks Host and Origin before routing requests on the HTTP and SSE transports.
 
-- Host must match `localhost`, `127.0.0.1`, `[::1]`, a concrete bind IP, or a configured trusted Host. Missing or invalid Host receives `421 Misdirected Request`. Wildcard bind addresses (`0.0.0.0` and `::`) are not trusted Host values by default.
+- When bound to a loopback address, Host must match `localhost`, `127.0.0.1`, or `[::1]`. On any other bind, the loopback Host names are not trusted: Host must match the concrete bind IP or a configured trusted Host, and a non-loopback or wildcard bind (`0.0.0.0`, `::`) requires `--allowed-hosts` entries for the Host value clients actually send. Missing or invalid Host receives `421 Misdirected Request`; wildcard bind addresses are never trusted Host values themselves.
 - A request without Origin can proceed only if Host is valid. An explicit Origin list replaces the Origin defaults.
 - Without an explicit Origin list, a loopback bind accepts HTTP(S) origins on `localhost`, `127.0.0.1`, and `[::1]`, with or without a port. A non-loopback bind rejects every request that carries Origin. Invalid Origin receives `403 Forbidden` when Host is valid.
 
