@@ -34,6 +34,22 @@ def test_validate_region_id_rejects_invalid_regions(region):
         validate_region_id(region)
 
 
+def test_cs_client_factory_falls_back_to_config_region(monkeypatch):
+    import runtime_provider as rp
+
+    monkeypatch.setattr(rp, "CredentialClient", lambda: object())
+    provider = rp.ACKClusterRuntimeProvider()
+    providers = provider.initialize_providers({"region_id": "cn-hangzhou"})
+    factory = providers["cs_client_factory"]
+    assert factory is not None
+
+    assert factory("", {"region_id": "cn-hangzhou"}) is not None
+    assert factory("cn-beijing", {}) is not None
+    assert factory("CENTER", {}) is not None
+    with pytest.raises(ValueError):
+        factory("cn hangzhou", {"region_id": "cn-hangzhou"})
+
+
 def test_redact_url_masks_host_and_query():
     assert redact_url("https://token123abc.cn-hangzhou.arms.aliyuncs.com:9443/api/v1/query?q=up") == \
         "https://***/api/v1/query?***"

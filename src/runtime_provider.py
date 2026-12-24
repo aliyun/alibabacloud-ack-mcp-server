@@ -67,7 +67,6 @@ class ACKClusterRuntimeProvider(RuntimeProvider):
             credential_client = CredentialClient()
             def cs_client_factory(target_region: str, cfg: Dict[str, Any]) -> CS20151215Client:
                 """每次调用都重新创建 CS 客户端，不使用缓存。统一入参 (region_id, config)。"""
-                validate_region_id(target_region, allow_center=True)
                 effective_cfg = (cfg or {})
                 cs_config = open_api_models.Config(credential=credential_client)
                 # 明确支持通过 config 覆盖 AK 信息
@@ -80,8 +79,12 @@ class ACKClusterRuntimeProvider(RuntimeProvider):
                 if target_region == "CENTER":
                     cs_config.endpoint = "cs.aliyuncs.com"
                 else:
-                    cs_config.region_id = target_region or effective_cfg.get("region_id") or config.get("region_id")
-                    cs_config.endpoint = f"cs.{cs_config.region_id}.aliyuncs.com"
+                    # Validate the region that will actually build the endpoint,
+                    # after the config fallback, so empty callers keep working.
+                    region = target_region or effective_cfg.get("region_id") or config.get("region_id")
+                    validate_region_id(region)
+                    cs_config.region_id = region
+                    cs_config.endpoint = f"cs.{region}.aliyuncs.com"
                 client = CS20151215Client(cs_config)
                 logger.debug(f"Created new CS client for region: {target_region}")
                 return client
