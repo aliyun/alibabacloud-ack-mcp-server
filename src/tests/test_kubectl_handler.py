@@ -59,7 +59,9 @@ class DummyCompleted:
     ("--tls_server_name=placeholder",),
     ("--kubeconfig=placeholder",),
     ("--as-uid=placeholder",),
+    ("--as-user-extra=placeholder",),
     ("--proxy-url=placeholder",),
+    ("--as_uid=placeholder",),
 ])
 def test_runner_rejects_connection_overrides(monkeypatch, allow_write, options):
     def unexpected_run(*args, **kwargs):
