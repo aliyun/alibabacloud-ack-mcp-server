@@ -385,7 +385,7 @@ class ACKAuditLogHandler:
             return region, request_id, None
 
         except Exception as e:
-            error_msg = f"Failed to get cluster region for {cluster_id}: {str(e)}"
+            error_msg = redact_url(f"Failed to get cluster region for {cluster_id}: {str(e)[:500]}")
             logger.error(error_msg)
             return None, request_id, error_msg
 
@@ -542,7 +542,7 @@ class ACKAuditLogHandler:
                 return result
                 
             except Exception as e:
-                logger.error(f"Failed to query audit logs: {e}")
+                logger.error(redact_url(f"Failed to query audit logs: {str(e)[:500]}"))
                 raise
 
         except Exception as e:
@@ -652,8 +652,15 @@ class ACKAuditLogHandler:
             # 从response.body获取日志数据（直接是数组）
             try:
                 if hasattr(response, 'body') and response.body:
-                    # response.body 直接就是日志数组
-                    logs_data = response.body if isinstance(response.body, list) else []
+                    body = response.body
+                    if isinstance(body, list):
+                        logs_data = body
+                    elif isinstance(getattr(body, 'data', None), list):
+                        logs_data = body.data
+                    elif isinstance(getattr(body, 'logs', None), list):
+                        logs_data = body.logs
+                    else:
+                        logs_data = []
                     for log_entry in logs_data:
                         # 解析日志条目，字段都是字符串格式的JSON
                         log_data = {}
@@ -749,7 +756,7 @@ class ACKAuditLogHandler:
                     "status": "failed",
                     "error": str(e)
                 })
-            logger.error(f"SLS query failed: {e}")
+            logger.error(redact_url(f"SLS query failed: {str(e)[:500]}"))
             raise
 
     def _build_query(self, params: Dict[str, Any]) -> str:
@@ -800,5 +807,6 @@ class ACKAuditLogHandler:
             # 此集群没有开启审计日志功能
             return None, None, request_id, "Audit logging is not enabled for this cluster. Please enable it in the cluster console by navigating to Security → Audit on the left sidebar."
         except Exception as error:
-            logger.error(error)
-            return None, None, request_id, str(error)
+            safe_error = redact_url(str(error)[:500])
+            logger.error(safe_error)
+            return None, None, request_id, safe_error
