@@ -536,7 +536,7 @@ class ACKAuditLogHandler:
                 execution_log.duration_ms = int(time.time() * 1000) - start_ms
                 
                 # Add execution_log to result
-                result["execution_log"] = execution_log
+                if enable_execution_log_ctx.get(): result["execution_log"] = execution_log
                 return result
                 
             except Exception as e:
@@ -557,7 +557,7 @@ class ACKAuditLogHandler:
             return {
                 "error": str(e),
                 "params": params,
-                "execution_log": execution_log
+                **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
             }
 
     def _parse_single_time(self, time_str: str, default_hours: int = 24) -> datetime:

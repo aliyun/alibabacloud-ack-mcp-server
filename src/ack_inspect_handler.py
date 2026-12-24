@@ -101,7 +101,7 @@ class InspectHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="WriteOperationNotAllowed", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
 
             # 获取 CS 客户端
@@ -142,7 +142,7 @@ class InspectHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="ERROR_CREATE_INSPECT_REPORT", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
             
             created_report_id = create_response.body.report_id
@@ -193,7 +193,7 @@ class InspectHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="NO_INSPECT_REPORT", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
 
             # 获取最新的报告ID
@@ -218,7 +218,7 @@ class InspectHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="NO_REPORT_ID", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
             
             execution_log.api_calls.append({
@@ -239,7 +239,7 @@ class InspectHandler:
             if isinstance(result, QueryInspectReportOutput):
                 result.execution_log = execution_log
             elif isinstance(result, dict):
-                result["execution_log"] = execution_log
+                if enable_execution_log_ctx.get(): result["execution_log"] = execution_log
             
             execution_log.end_time = datetime.utcnow().isoformat() + "Z"
             execution_log.duration_ms = int(time.time() * 1000) - start_ms
@@ -266,7 +266,7 @@ class InspectHandler:
 
             return {
                 "error": ErrorModel(error_code=error_code, error_message=str(e)).model_dump(),
-                "execution_log": execution_log
+                **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
             }
 
     async def wait_for_inspect_completion(
@@ -439,7 +439,7 @@ class InspectHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="NO_DETAIL_RESPONSE", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
 
             # 解析响应数据
@@ -511,5 +511,5 @@ class InspectHandler:
 
             return {
                 "error": ErrorModel(error_code=error_code, error_message=str(e)).model_dump(),
-                "execution_log": execution_log
+                **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
             }
