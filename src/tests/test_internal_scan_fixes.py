@@ -146,3 +146,21 @@ def test_dict_error_response_execution_log_is_redacted():
 
     assert "secret-host.example.com" not in dumped
     assert "token=abc" not in dumped
+
+
+@pytest.mark.parametrize("argv_suffix", [
+    ["--access-key-id", "AKIAFAKEID123", "--access-key-secret", "FAKESECRET"],
+    ["--access-key-id=AKIAFAKEID123", "--access-key-secret=FAKESECRET"],
+])
+def test_removed_credential_flags_rejected_without_echo(monkeypatch, capsys, argv_suffix):
+    import main_server
+
+    monkeypatch.setattr(main_server, "DOTENV_AVAILABLE", False)
+    monkeypatch.setattr(sys, "argv", ["main_server"] + argv_suffix)
+    with pytest.raises(SystemExit) as exc:
+        main_server.main()
+    assert exc.value.code == 2
+    stderr = capsys.readouterr().err
+    assert "AKIAFAKEID123" not in stderr
+    assert "FAKESECRET" not in stderr
+    assert "ACCESS_KEY_ID" in stderr

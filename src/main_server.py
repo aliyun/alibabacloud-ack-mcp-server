@@ -275,8 +275,19 @@ def main():
         version="%(prog)s 1.0.0"
     )
     
-    args = parser.parse_args()
+    # Reject the removed credential flags before argparse: its "unrecognized
+    # arguments" error would echo the credential values to stderr.
+    removed = {"--access-key-id", "--access-key-secret"}
+    for token in sys.argv[1:]:
+        if token.split("=", 1)[0] in removed:
+            parser.exit(
+                2,
+                "error: --access-key-id/--access-key-secret were removed; "
+                "use the ACCESS_KEY_ID/ACCESS_KEY_SECRET environment variables "
+                "or --access-key-file\n",
+            )
 
+    args = parser.parse_args()
     # NOTE: sys.argv reassignment does not hide credentials from /proc/PID/cmdline on Linux.
     sys.argv = [sys.argv[0]]
 
