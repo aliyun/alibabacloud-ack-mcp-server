@@ -23,7 +23,8 @@ _READONLY_COMMANDS = frozenset({
     "options", "top", "version",
 })
 _FORBIDDEN_KUBECTL_FLAGS = frozenset({
-    '--kubeconfig', '--server', '--token', '--client-certificate', '--client-key',
+    '--kubeconfig', '--server', '--token',
+    '--client-certificate', '--client-key',
     '--as', '--as-group', '--as-uid', '--as-user-extra', '--username', '--password', '--user', '--cluster', '--context',
     '--proxy-url', '--certificate-authority', '--tls-server-name', '--insecure-skip-tls-verify', '--raw',
 })
@@ -137,7 +138,7 @@ class KubectlRunner:
         tokens = list(args)
         error = self._check_security(tokens)
         if error:
-            return {"exit_code": 1, "stdout": "", "stderr": error}
+            return {"exit_code": 1, "stdout": "", "stderr": error, "rejected": True}
         try:
             result = subprocess.run(["kubectl"] + tokens, shell=False,
                                     capture_output=True, text=True,
@@ -655,9 +656,12 @@ class KubectlHandler:
         kubectl = KubectlRunner(kubeconfig_path, timeout, self.allow_write)
         result = kubectl.run(*tokens)
         cmd_duration = int(time.time() * 1000) - cmd_start
+        # A rejected command never ran; its raw text may carry secret flag
+        # values (--token=...), so never echo it into the execution log.
+        rejected = result.pop("rejected", False)
         execution_log.api_calls.append({
             "api": "KubectlCommand",
-            "command": command,
+            "command": "<redacted: rejected by security policy>" if rejected else command,
             "type": "normal",
             "duration_ms": cmd_duration,
             "exit_code": result["exit_code"],

@@ -563,3 +563,20 @@ def test_kubectl_forbidden_flag_error_does_not_echo_secret_values():
         assert err is not None
         assert secret not in err
 
+
+
+def test_rejected_command_not_echoed_in_execution_log():
+    from models import ExecutionLog
+
+    server = FakeServer()
+    handler = module_under_test.KubectlHandler(server, {"allow_write": True})
+    log = ExecutionLog()
+
+    result = handler.run_command("get pods --token=SUPER_SECRET_TOKEN_XYZ", "unused", 30, log)
+
+    assert result["exit_code"] == 1
+    assert "SUPER_SECRET_TOKEN_XYZ" not in result["stderr"]
+    assert "rejected" not in result
+    record = log.api_calls[-1]
+    assert record["command"] == "<redacted: rejected by security policy>"
+    assert "SUPER_SECRET_TOKEN_XYZ" not in str(log.api_calls)
