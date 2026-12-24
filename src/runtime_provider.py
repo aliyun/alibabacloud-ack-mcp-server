@@ -2,6 +2,7 @@
 
 import os
 import json
+import re
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Dict, Any, List
 from loguru import logger
@@ -20,6 +21,16 @@ try:
     from interfaces.runtime_provider import RuntimeProvider
 except ImportError:
     from .interfaces.runtime_provider import RuntimeProvider
+
+_REGION_RE = re.compile(r'^[a-z][a-z0-9-]{0,63}$')
+
+
+def validate_region_id(region: str, allow_center: bool = False) -> str:
+    if region == "CENTER" and allow_center:
+        return region
+    if not region or not _REGION_RE.match(region):
+        raise ValueError(f"Invalid region_id: {region}")
+    return region
 
 
 class ACKClusterRuntimeProvider(RuntimeProvider):
@@ -56,6 +67,7 @@ class ACKClusterRuntimeProvider(RuntimeProvider):
             credential_client = CredentialClient()
             def cs_client_factory(target_region: str, cfg: Dict[str, Any]) -> CS20151215Client:
                 """每次调用都重新创建 CS 客户端，不使用缓存。统一入参 (region_id, config)。"""
+                validate_region_id(target_region, allow_center=True)
                 effective_cfg = (cfg or {})
                 cs_config = open_api_models.Config(credential=credential_client)
                 # 明确支持通过 config 覆盖 AK 信息
@@ -91,6 +103,7 @@ class ACKClusterRuntimeProvider(RuntimeProvider):
                 if effective_cfg.get("access_key_secret"):
                     arms_cfg.access_key_secret = effective_cfg.get("access_key_secret")
                 region = region_id or effective_cfg.get("region_id") or config.get("region_id") or "cn-hangzhou"
+                validate_region_id(region)
                 arms_cfg.region_id = region
                 arms_cfg.endpoint = f"arms.{region}.aliyuncs.com"
                 return ARMSClient(arms_cfg)
@@ -106,6 +119,7 @@ class ACKClusterRuntimeProvider(RuntimeProvider):
             def sls_client_factory(region_id: str, cfg: Dict[str, Any]):
                 """每次调用都重新创建 SLS 客户端，不使用缓存。"""
                 try:
+                    validate_region_id(region_id)
                     # 获取访问密钥
                     effective_cfg = (cfg or {})
                     access_key_id = effective_cfg.get("access_key_id") or config.get("access_key_id") or os.getenv("ACCESS_KEY_ID")
