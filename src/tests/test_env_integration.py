@@ -35,7 +35,7 @@ def test_env_loading():
         if value:
             # 隐藏敏感信息
             if "SECRET" in env_var or "KEY" in env_var:
-                display_value = value[:8] + "***" if len(value) > 8 else "***"
+                display_value = "***"
             else:
                 display_value = value
             logger.info(f"  ✅ {description} ({env_var}): {display_value}")

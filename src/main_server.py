@@ -435,9 +435,8 @@ def main():
     logger.info(f"Starting AlibabaCloud Container Service Main MCP Server{mode_str}")
     logger.info(f"Region: {settings_dict['region_id']}")
 
-    # 记录敏感信息（隐藏部分内容）
     if settings_dict.get('access_key_id'):
-        logger.info(f"Access Key ID: {settings_dict['access_key_id'][:8]}***")
+        logger.info("Access Key ID: ***")
 
     try:
         # Create the main MCP server with proxy mounts
