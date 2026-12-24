@@ -29,7 +29,11 @@ def validate_region_id(region: str, allow_center: bool = False) -> str:
     if region == "CENTER" and allow_center:
         return region
     if not region or not _REGION_RE.match(region):
-        raise ValueError(f"Invalid region_id: {region}")
+        # Fixed message with a capped, repr-quoted echo: an invalid region is
+        # arbitrary caller input and must not flow into logs/responses unbounded.
+        raise ValueError(
+            f"Invalid region_id (expected {_REGION_RE.pattern}), got: {(region or '')[:32]!r}"
+        )
     return region
 
 

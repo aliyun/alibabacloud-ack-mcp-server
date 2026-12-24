@@ -34,6 +34,16 @@ def test_validate_region_id_rejects_invalid_regions(region):
         validate_region_id(region)
 
 
+def test_validate_region_id_error_echoes_input_capped_and_quoted():
+    region = "a" + "LONGVALUE" * 20
+    with pytest.raises(ValueError) as exc_info:
+        validate_region_id(region)
+    message = str(exc_info.value)
+    assert len(message) < 120
+    assert region not in message
+    assert message.endswith(repr(region[:32]))
+
+
 def test_cs_client_factory_falls_back_to_config_region(monkeypatch):
     import runtime_provider as rp
 
