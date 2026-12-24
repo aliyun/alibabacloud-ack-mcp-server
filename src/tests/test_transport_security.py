@@ -75,6 +75,19 @@ def test_absolute_dns_names_with_root_dot():
     assert client.get("/", headers={host[0]: "ack-mcp-server.default.svc..:8000"}).status_code == 421
 
 
+def test_allowlist_entries_with_root_dot():
+    settings = TransportSecuritySettings(
+        allowed_hosts=["svc.example.invalid.:8000"],
+        allowed_origins=["http://svc.example.invalid.:8000"],
+    )
+    client = TestClient(TransportSecurityMiddleware(PlainTextResponse("ok"), settings))
+    assert client.get("/", headers={"host": "svc.example.invalid.:8000"}).status_code == 200
+    assert client.get("/", headers={"host": "svc.example.invalid:8000"}).status_code == 200
+    assert client.get("/", headers=[("host", "svc.example.invalid:8000"), ("origin", "http://svc.example.invalid.:8000")]).status_code == 200
+    assert client.get("/", headers=[("host", "svc.example.invalid:8000"), ("origin", "http://svc.example.invalid.:8000")]).status_code == 200
+    assert client.get("/", headers=[("host", "svc.example.invalid:8000"), ("origin", "http://other.invalid:8000")]).status_code == 403
+
+
 @pytest.mark.parametrize(
     ("transport", "routes"),
     [("http", [("POST", "/mcp")]), ("sse", [("GET", "/sse"), ("POST", "/messages/")])],

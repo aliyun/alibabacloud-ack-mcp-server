@@ -68,9 +68,13 @@ class TransportSecurityMiddleware:
             is_loopback = bind_ip.is_loopback
             if not bind_ip.is_unspecified:
                 hosts.add(f"[{bind_ip}]" if bind_ip.version == 6 else str(bind_ip))
-        self.allowed_hosts = hosts | {f"{host}:*" for host in hosts} | {host.lower() for host in settings.allowed_hosts}
+        # Normalize configured entries the same way as request values, so an
+        # allowlist written with a trailing root dot still matches.
+        self.allowed_hosts = hosts | {f"{host}:*" for host in hosts} | {
+            _strip_root_dot(host.lower()) for host in settings.allowed_hosts
+        }
 
-        self.allowed_origins = set(settings.allowed_origins)
+        self.allowed_origins = {_strip_root_dot(origin) for origin in settings.allowed_origins}
         if not self.allowed_origins and is_loopback:
             for scheme in ("http", "https"):
                 for host in _LOOPBACK_HOSTS:
