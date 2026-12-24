@@ -10,7 +10,7 @@ metadata:
   name: {{ include "ack-mcp-server.fullname" . }}-role
   namespace: {{ .Release.Namespace }}
 rules:
-{{- if .Values.rbac.allowSecretsRead }}
+{{- if ((.Values.rbac).allowSecretsRead) }}
 - apiGroups: [""]
   resources: ["secrets"]
   verbs: ["get", "list", "watch"]
@@ -50,7 +50,7 @@ metadata:
   name: {{ include "ack-mcp-server.fullname" . }}-clusterrole
 rules:
 - apiGroups: [""]
-  resources: ["pods", "services", "endpoints", "persistentvolumeclaims", "events", "configmaps", "nodes", "namespaces"{{ if .Values.rbac.allowSecretsRead }}, "secrets"{{ end }}]
+  resources: ["pods", "services", "endpoints", "persistentvolumeclaims", "events", "configmaps", "nodes", "namespaces"{{ if ((.Values.rbac).allowSecretsRead) }}, "secrets"{{ end }}]
   verbs: ["get", "list", "watch"]
 - apiGroups: ["apps"]
   resources: ["deployments", "daemonsets", "replicasets", "statefulsets"]
