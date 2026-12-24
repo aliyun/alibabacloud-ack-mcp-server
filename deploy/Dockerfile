@@ -2,7 +2,6 @@
 # kubectl source image (BuildKit does not expand variables in COPY --from,
 # so the pinned image is pulled as a named stage instead)
 ARG KUBECTL_VERSION=v1.38.0
-ARG KUBECTL_DIGEST=sha256:7e9c684fa950b451d3e0a1a70f58ed5896873280819abdf83987bddbac65e9c5
 
 # Stage 1: Builder - Install dependencies
 FROM --platform=$TARGETPLATFORM python:3.12-slim as builder
@@ -24,8 +23,8 @@ COPY requirements.txt pyproject.toml ./
 # if the requirements.txt changes.
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Stage 2: kubectl image - official, version- and digest-pinned source for the kubectl binary
-FROM registry.k8s.io/kubectl:${KUBECTL_VERSION}@${KUBECTL_DIGEST} AS kubectl-image
+# Stage 2: kubectl image - official, version-pinned source for the kubectl binary
+FROM registry.k8s.io/kubectl:${KUBECTL_VERSION} AS kubectl-image
 
 # Stage 3: Final image - Create the production image
 FROM --platform=$TARGETPLATFORM python:3.12-slim
