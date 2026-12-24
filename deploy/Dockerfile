@@ -1,4 +1,8 @@
 
+# kubectl source image (BuildKit does not expand variables in COPY --from,
+# so the pinned image is pulled as a named stage instead)
+ARG KUBECTL_VERSION=v1.38.0
+
 # Stage 1: Builder - Install dependencies
 FROM --platform=$TARGETPLATFORM python:3.12-slim as builder
 
@@ -19,7 +23,10 @@ COPY requirements.txt pyproject.toml ./
 # if the requirements.txt changes.
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Stage 2: Final image - Create the production image
+# Stage 2: kubectl image - official, version-pinned source for the kubectl binary
+FROM registry.k8s.io/kubectl:${KUBECTL_VERSION} AS kubectl-image
+
+# Stage 3: Final image - Create the production image
 FROM --platform=$TARGETPLATFORM python:3.12-slim
 
 # multi arch build
@@ -47,9 +54,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Install kubectl by copying from the official, version-pinned Kubernetes kubectl image
-ARG KUBECTL_VERSION=v1.38.0
-COPY --from=registry.k8s.io/kubectl:${KUBECTL_VERSION} /bin/kubectl /usr/local/bin/kubectl
+# Install kubectl by copying from the named kubectl stage
+COPY --from=kubectl-image /bin/kubectl /usr/local/bin/kubectl
 
 # Verify kubectl installation
 RUN kubectl version --client
