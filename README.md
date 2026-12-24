@@ -434,8 +434,7 @@ python -m src.main_server --transport sse --host 127.0.0.1 --port 8000
 
 | 参数 | 说明               | 默认值                |
 |-----|------------------|--------------------|
-| `--access-key-id` | AccessKey ID     | 阿里云账号凭证AK          |
-| `--access-key-secret` | AccessKey Secret | 阿里云账号凭证SK          |
+| `--access-key-file` | AccessKey JSON 文件路径（AK/SK 建议用环境变量 ACCESS_KEY_ID / ACCESS_KEY_SECRET）     | —          |
 | `--allow-write` | 启用写入操作           | 默认不启动              |
 | `--transport` | 传输模式             | stdio / sse / http |
 | `--host` | 绑定主机             | localhost          |

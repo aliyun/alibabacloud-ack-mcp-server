@@ -223,16 +223,6 @@ def main():
         help="AlibabaCloud region (default: from env REGION_ID or cn-hangzhou)"
     )
     parser.add_argument(
-        "--access-key-id",
-        type=str,
-        help="[DEPRECATED] AlibabaCloud Access Key ID (default: from env ACCESS_KEY_ID). Use --access-key-file or environment variables instead."
-    )
-    parser.add_argument(
-        "--access-key-secret",
-        type=str,
-        help="[DEPRECATED] AlibabaCloud Access Key Secret (default: from env ACCESS_KEY_SECRET). Use --access-key-file or environment variables instead."
-    )
-    parser.add_argument(
         "--access-key-file",
         type=str,
         help="Path to JSON file containing access credentials: {'access_key_id': '...', 'access_key_secret': '...'}"
@@ -287,12 +277,6 @@ def main():
     
     args = parser.parse_args()
 
-    if args.access_key_secret or args.access_key_id:
-        logger.warning(
-            "DEPRECATED: --access-key-id and --access-key-secret CLI flags are deprecated. "
-            "Use --access-key-file or environment variables (ACCESS_KEY_ID, ACCESS_KEY_SECRET) instead. "
-            "CLI credentials are visible in process listings (ps aux)."
-        )
     # NOTE: sys.argv reassignment does not hide credentials from /proc/PID/cmdline on Linux.
     sys.argv = [sys.argv[0]]
 
@@ -334,9 +318,6 @@ def main():
         except (OSError, json.JSONDecodeError) as e:
             logger.error(f"Failed to read access key file {args.access_key_file}: {e}")
             sys.exit(1)
-
-    access_key_id = access_key_id or args.access_key_id
-    access_key_secret = access_key_secret or args.access_key_secret
 
     if args.port < 1 or args.port > 65535:
         logger.error(f"Invalid port: {args.port}. Must be between 1 and 65535.")
@@ -402,7 +383,7 @@ def main():
         
         # 兼容性配置
         "access_secret_key": access_key_secret,  # 兼容旧字段名
-        "original_settings": Configs({k: v for k, v in vars(args).items() if k not in ("access_key_id", "access_key_secret")}),
+        "original_settings": Configs(vars(args)),
 
         # ACK kubectl 配置
         "kubeconfig_mode": args.kubeconfig_mode or os.getenv("KUBECONFIG_MODE", "ACK_PUBLIC"),
