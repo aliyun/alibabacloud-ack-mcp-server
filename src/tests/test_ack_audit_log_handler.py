@@ -65,6 +65,9 @@ class FakeCSClient:
             def __init__(self, audit_enabled, sls_project_name):
                 self.body = self.FakeBody(audit_enabled, sls_project_name)
         return FakeResponse(self.audit_enabled, self.sls_project_name)
+
+    def get_cluster_audit_project_with_options(self, cluster_id, headers, runtime):
+        return self.get_cluster_audit_project(cluster_id)
     
     def describe_cluster_detail(self, cluster_id):
         """模拟描述集群详情的方法"""
@@ -553,3 +556,68 @@ def test_audit_log_error_codes():
     assert AuditLogErrorCodes.AUDIT_NOT_ENABLED == "AUDIT_NOT_ENABLED"
 
 
+
+
+@pytest.mark.asyncio
+async def test_query_audit_logs_error_text_redacted():
+    """SLS 异常文本中的 endpoint/token 不得进入响应 error 字段"""
+    class RaisingSLSClient:
+        def get_logs(self, project, logstore, request):
+            raise Exception(
+                "connect to https://sls.internal.example.com/api?token=SECRET123 failed"
+            )
+
+    handler = module_under_test.ACKAuditLogHandler(
+        None, {"access_key_id": "ak", "access_key_secret": "sk"}
+    )
+    ctx = FakeContext({
+        "config": {"access_key_id": "ak", "access_key_secret": "sk", "region_id": "cn-hangzhou"},
+        "providers": {
+            "sls_client_factory": lambda region_id, config=None: RaisingSLSClient(),
+            "cs_client_factory": FakeCSClientFactory(audit_enabled=True, sls_project_name="k8s-log-test"),
+        }
+    })
+
+    result = handler.query_audit_log_sync(
+        ctx=ctx, cluster_id="c123456", namespace="default",
+        start_time="2025-09-16T08:09:44Z", end_time="2025-09-16T10:09:44Z"
+    )
+
+    assert "SECRET123" not in result["error"]
+    assert "https://***/" in result["error"]
+    assert len(result["error"]) < 600
+
+
+@pytest.mark.asyncio
+async def test_query_audit_logs_parse_failure_not_dumping_response():
+    """解析失败日志不得拼接原始 SLS response 对象"""
+    import models
+
+    # json.loads(123) 抛 TypeError，触发 _query_logs 的解析失败分支
+    handler = module_under_test.ACKAuditLogHandler(
+        None, {"access_key_id": "ak", "access_key_secret": "sk"}
+    )
+    ctx = FakeContext({
+        "config": {"access_key_id": "ak", "access_key_secret": "sk", "region_id": "cn-hangzhou"},
+        "providers": {
+            "sls_client_factory": lambda region_id, config=None: FakeSLSClient([{"user": 123}]),
+            "cs_client_factory": FakeCSClientFactory(audit_enabled=True, sls_project_name="k8s-log-test"),
+        }
+    })
+
+    token = models.enable_execution_log_ctx.set(True)
+    try:
+        result = handler.query_audit_log_sync(
+            ctx=ctx, cluster_id="c123456", namespace="default",
+            start_time="2025-09-16T08:09:44Z", end_time="2025-09-16T10:09:44Z"
+        )
+    finally:
+        models.enable_execution_log_ctx.reset(token)
+
+    parse_messages = [
+        m for m in result["execution_log"].messages
+        if "Failed to parse response body" in str(m)
+    ]
+    assert parse_messages, result["execution_log"].messages
+    assert "FakeSLSResponse" not in str(parse_messages)
+    assert len(str(parse_messages[0])) < 600
