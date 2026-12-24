@@ -102,7 +102,8 @@ def test_log_to_logger_respects_execution_log_switch():
 def _log_with_secret():
     return ExecutionLog(
         messages=["Resolved endpoint https://secret-host.example.com:9090/api/v1/query?token=abc"],
-        api_calls=[{"url": "https://secret-host.example.com:9090/api/v1/query?token=abc", "status": 200}],
+        api_calls=[{"url": "https://secret-host.example.com:9090/api/v1/query?token=abc", "status": 200},
+                   {"endpoint": "https://secret-host.example.com:9090/api/v1/query", "mode": "LOCAL"}],
     )
 
 
