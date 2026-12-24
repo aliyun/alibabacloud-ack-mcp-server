@@ -10,18 +10,23 @@ metadata:
   name: {{ include "ack-mcp-server.fullname" . }}-role
   namespace: {{ .Release.Namespace }}
 rules:
+{{- if .Values.rbac.allowSecretsRead }}
 - apiGroups: [""]
-  resources: ["*"]
-  verbs: ["*"]
-- apiGroups: ["apps", "extensions"]
-  resources: ["*"]
-  verbs: ["*"]
+  resources: ["secrets"]
+  verbs: ["get", "list", "watch"]
+{{- end }}
+- apiGroups: [""]
+  resources: ["pods", "pods/log", "services", "endpoints", "persistentvolumeclaims", "events", "configmaps"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["apps"]
+  resources: ["deployments", "daemonsets", "replicasets", "statefulsets"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 - apiGroups: ["batch"]
-  resources: ["*"]
-  verbs: ["*"]
+  resources: ["jobs", "cronjobs"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 - apiGroups: ["networking.k8s.io"]
-  resources: ["*"]
-  verbs: ["*"]
+  resources: ["networkpolicies", "ingresses"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -45,7 +50,7 @@ metadata:
   name: {{ include "ack-mcp-server.fullname" . }}-clusterrole
 rules:
 - apiGroups: [""]
-  resources: ["pods", "services", "endpoints", "persistentvolumeclaims", "events", "configmaps", "secrets", "nodes", "namespaces"]
+  resources: ["pods", "services", "endpoints", "persistentvolumeclaims", "events", "configmaps", "nodes", "namespaces"{{ if .Values.rbac.allowSecretsRead }}, "secrets"{{ end }}]
   verbs: ["get", "list", "watch"]
 - apiGroups: ["apps"]
   resources: ["deployments", "daemonsets", "replicasets", "statefulsets"]

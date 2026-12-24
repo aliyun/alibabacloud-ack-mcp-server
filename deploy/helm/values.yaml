@@ -31,6 +31,13 @@ readinessProbe: { }
 serviceAccount:
   create: true
   annotations: { }
+  # Set true only for INCLUSTER kubeconfig mode, which needs the ServiceAccount token.
+  automountServiceAccountToken: false
+
+rbac:
+  # Opt-in: grant Secret read access (namespace Role and cluster-wide ClusterRole).
+  # Off by default to enforce least privilege.
+  allowSecretsRead: false
 
 # Replica count for each service
 replicaCount: 1
