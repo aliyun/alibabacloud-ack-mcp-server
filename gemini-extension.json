@@ -4,7 +4,7 @@
   "mcpServers": {
     "ack-mcp-server": {
       "command": "uv",
-      "args": ["run", "main_server.py", "--transport=stdio", "--allow-write"],
+      "args": ["run", "main_server.py", "--transport=stdio"],
       "cwd": "${extensionPath}/src"
     }
   },

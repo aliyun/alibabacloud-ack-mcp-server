@@ -9,7 +9,8 @@ accessKeySecret: <your-access-key-secret>
 
 transport: sse
 port: 8000
-allowWrite: true
+# Enable write operations only as an explicit, deliberate step.
+allowWrite: false
 
 # Host binding address. Use "127.0.0.1" for localhost-only access (recommended for security).
 # Use "0.0.0.0" for all interfaces only with authentication and appropriate allowlists.
