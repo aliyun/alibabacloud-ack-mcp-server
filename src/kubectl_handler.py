@@ -128,6 +128,51 @@ def _is_interactive_flag(token: str) -> bool:
     return False
 
 
+_SECRET_VALUE_FLAGS = _FORBIDDEN_FLAGS_NORMALIZED | {'from-literal'}
+
+
+def _redact_command(command: str) -> str:
+    """Mask secret flag values in a kubectl command line. Commands without
+    such flags are returned byte-for-byte unchanged (quoting preserved)."""
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return command
+    out: list[str] = []
+    masked = False
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if token.startswith('--'):
+            name, eq, _ = token.partition('=')
+            if name.lstrip('-').replace('_', '-') in _SECRET_VALUE_FLAGS:
+                masked = True
+                if eq:
+                    out.append(f"{name}=***")
+                else:
+                    out.append(name)
+                    if i + 1 < len(tokens):
+                        out.append("***")
+                        i += 1
+                i += 1
+                continue
+        elif token.startswith('-') and 's' in _short_flag_letters(token):
+            masked = True
+            letters = _short_flag_letters(token)
+            if len(token.lstrip('-')) > len(letters):
+                out.append(f"-{letters}***")
+            else:
+                out.append(token)
+                if i + 1 < len(tokens):
+                    out.append("***")
+                    i += 1
+            i += 1
+            continue
+        out.append(token)
+        i += 1
+    return " ".join(out) if masked else command
+
+
 class KubectlRunner:
     def __init__(self, kubeconfig_path: str, timeout: int = 30, allow_write: bool = False):
         self._env = {**os.environ, "KUBECONFIG": kubeconfig_path}
@@ -138,7 +183,7 @@ class KubectlRunner:
         tokens = list(args)
         error = self._check_security(tokens)
         if error:
-            return {"exit_code": 1, "stdout": "", "stderr": error, "rejected": True}
+            return {"exit_code": 1, "stdout": "", "stderr": error}
         try:
             result = subprocess.run(["kubectl"] + tokens, shell=False,
                                     capture_output=True, text=True,
@@ -656,12 +701,9 @@ class KubectlHandler:
         kubectl = KubectlRunner(kubeconfig_path, timeout, self.allow_write)
         result = kubectl.run(*tokens)
         cmd_duration = int(time.time() * 1000) - cmd_start
-        # A rejected command never ran; its raw text may carry secret flag
-        # values (--token=...), so never echo it into the execution log.
-        rejected = result.pop("rejected", False)
         execution_log.api_calls.append({
             "api": "KubectlCommand",
-            "command": "<redacted: rejected by security policy>" if rejected else command,
+            "command": _redact_command(command),
             "type": "normal",
             "duration_ms": cmd_duration,
             "exit_code": result["exit_code"],
@@ -762,7 +804,7 @@ assistant: exec my-pod -- /bin/sh -c "your command here"""
                 execution_log.duration_ms = int(time.time() * 1000) - start_ms
 
                 return KubectlOutput(
-                    command=command,
+                    command=_redact_command(command),
                     stdout=result["stdout"],
                     stderr=result["stderr"],
                     exit_code=result["exit_code"],
@@ -777,10 +819,10 @@ assistant: exec my-pod -- /bin/sh -c "your command here"""
                 execution_log.metadata = {
                     "error_type": type(e).__name__,
                     "failure_stage": "kubectl_execution",
-                    "command": command
+                    "command": _redact_command(command)
                 }
                 return KubectlOutput(
-                    command=command,
+                    command=_redact_command(command),
                     stdout="",
                     stderr=str(e),
                     exit_code=1,

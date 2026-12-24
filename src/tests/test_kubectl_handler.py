@@ -576,7 +576,20 @@ def test_rejected_command_not_echoed_in_execution_log():
 
     assert result["exit_code"] == 1
     assert "SUPER_SECRET_TOKEN_XYZ" not in result["stderr"]
-    assert "rejected" not in result
     record = log.api_calls[-1]
-    assert record["command"] == "<redacted: rejected by security policy>"
+    assert record["command"] == "get pods --token=***"
     assert "SUPER_SECRET_TOKEN_XYZ" not in str(log.api_calls)
+
+
+def test_redact_command_masks_secret_flag_values():
+    redact = module_under_test._redact_command
+    assert redact("get pods --token=SUPER_SECRET_TOKEN_XYZ") == "get pods --token=***"
+    assert redact("get pods --token SUPER_SECRET_TOKEN_XYZ") == "get pods --token ***"
+    assert redact("create secret generic s --from-literal=password=hunter2") == \
+        "create secret generic s --from-literal=***"
+    assert redact("create secret generic s --from-literal password=hunter2") == \
+        "create secret generic s --from-literal ***"
+    assert redact("get pods -shttps://evil.example:8080") == "get pods -s***"
+    assert redact("get pods -s https://evil.example:8080") == "get pods -s ***"
+    assert redact("logs pod -f -p") == "logs pod -f -p"
+    assert redact('exec pod -- grep -iv "two words"') == 'exec pod -- grep -iv "two words"'
