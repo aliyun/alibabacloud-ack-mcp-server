@@ -191,7 +191,7 @@ def main():
         # "unrecognized arguments: --access-key-i=SECRET"); startup errors must
         # never echo values, so report a fixed message instead.
         def error(self, message):
-            self.exit(2, f"{self.usage}\nerror: invalid arguments (values hidden); run with --help\n")
+            self.exit(2, f"{self.format_usage()}error: invalid arguments (values hidden); run with --help\n")
 
     parser = _SafeArgumentParser(
         description="AlibabaCloud Container Service Main MCP Server with Microservices Architecture"

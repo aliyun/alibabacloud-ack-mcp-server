@@ -186,6 +186,23 @@ def test_abbreviated_unknown_args_rejected_without_echo(monkeypatch, capsys, arg
     stderr = capsys.readouterr().err
     assert "AKIAFAKEID123" not in stderr
     assert "FAKESECRET" not in stderr
+    # The fixed message must keep argparse usage, not a literal None.
+    assert "usage:" in stderr
+    assert "None" not in stderr
+
+
+def test_invalid_choice_error_shows_usage_without_values(monkeypatch, capsys):
+    import main_server
+
+    monkeypatch.setattr(main_server, "DOTENV_AVAILABLE", False)
+    monkeypatch.setattr(sys, "argv", ["main_server", "--transport", "bogus"])
+    with pytest.raises(SystemExit) as exc:
+        main_server.main()
+    assert exc.value.code == 2
+    stderr = capsys.readouterr().err
+    assert "usage:" in stderr
+    assert "None" not in stderr
+    assert "bogus" not in stderr
 
 
 def test_redact_url_handles_uppercase_scheme_and_fragment():
