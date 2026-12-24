@@ -37,6 +37,13 @@ _FORBIDDEN_FLAGS_NORMALIZED = frozenset(f.lstrip('-') for f in _FORBIDDEN_KUBECT
 # after these letters (e.g. -fs, -fsecret.yaml) cannot be told apart from the
 # --server shorthand without command-specific tables, so it is rejected.
 _CONTINUING_SHORT_FLAGS = frozenset('AhitwRpf')
+# Long kubectl flags that take no value; a bare unknown long flag is assumed
+# to take one, so a `--` right after it is treated as consumed (see
+# _check_security) rather than as the positional-argument separator.
+_BOOL_LONG_FLAGS = frozenset({
+    'all', 'all-namespaces', 'follow', 'ignore-not-found', 'previous',
+    'recursive', 'show-labels', 'stdin', 'timestamps', 'tty', 'watch', 'watch-only',
+})
 
 
 def validate_kubernetes_name(name: str, context: str = "resource") -> str:
@@ -83,6 +90,23 @@ def _short_flag_letters(token: str) -> str:
     return ''.join(letters)
 
 
+def _expects_value(token: str) -> bool:
+    """Whether kubectl (pflag) would take the NEXT argv token as this flag's
+    value. Unknown long flags and the ambiguous -f are conservatively treated
+    as value-taking."""
+    if token.startswith('--'):
+        return '=' not in token and token[2:] not in _BOOL_LONG_FLAGS
+    if not token.startswith('-'):
+        return False
+    body = token.lstrip('-')
+    if not body:
+        return False
+    letters = _short_flag_letters(token)
+    if len(letters) == len(body):
+        return letters.endswith('f')
+    return len(body) - len(letters) == 1
+
+
 def _is_forbidden_flag(token: str) -> bool:
     if not token.startswith('-'):
         return False
@@ -126,9 +150,17 @@ class KubectlRunner:
 
     def _check_security(self, tokens: list[str]) -> str | None:
         # Everything after kubectl's `--` separator is positional (e.g. the
-        # container command for exec), not kubectl flags; don't scan it.
+        # container command for exec), not kubectl flags; don't scan it. But
+        # pflag consumes a `--` immediately after a value-taking flag as that
+        # flag's value, making the following tokens live flags we would skip;
+        # reject that ambiguous form instead of trying to emulate pflag.
         if "--" in tokens:
-            flag_tokens = tokens[:tokens.index("--")]
+            sep = tokens.index("--")
+            if sep > 0 and _expects_value(tokens[sep - 1]):
+                return ("Ambiguous '--' after a value-taking flag; attach the "
+                        "value explicitly (e.g. '-o=json' or '--output=json') "
+                        "instead of relying on the separator")
+            flag_tokens = tokens[:sep]
         else:
             flag_tokens = tokens
         return (self._check_forbidden_flags(flag_tokens)

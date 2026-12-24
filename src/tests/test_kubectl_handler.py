@@ -80,6 +80,26 @@ def test_runner_rejects_connection_overrides(monkeypatch, allow_write, options):
 
 
 @pytest.mark.parametrize(("allow_write", "args"), [
+    # pflag consumes a `--` right after a value-taking flag as that flag's
+    # value, so the tokens after it are live flags; the guard must fail closed.
+    (False, ("get", "pods", "-o", "--", "-s=placeholder")),
+    (False, ("get", "pods", "--output", "--", "-s=placeholder")),
+    (True, ("get", "pods", "-o", "--", "-s=placeholder")),
+])
+def test_runner_rejects_dashdash_consumed_as_flag_value(monkeypatch, allow_write, args):
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("Ambiguous '--' form reached subprocess.run")
+
+    monkeypatch.setattr(module_under_test.subprocess, "run", unexpected_run)
+    runner = module_under_test.KubectlRunner("unused-kubeconfig", allow_write=allow_write)
+
+    result = runner.run(*args)
+
+    assert result["exit_code"] == 1
+    assert "Ambiguous '--'" in result["stderr"]
+
+
+@pytest.mark.parametrize(("allow_write", "args"), [
     (False, ("get", "pods", "-A", "-o", "json")),
     (False, ("get", "pods", "-n", "kube-system", "-l=app=stats")),
     (False, ("get", "pods", "-n=kube-system")),
@@ -92,6 +112,8 @@ def test_runner_rejects_connection_overrides(monkeypatch, allow_write, options):
     # After kubectl's `--` separator everything is positional, including a
     # token that would look like a forbidden kubectl flag.
     (False, ("get", "pods", "--", "-s=placeholder")),
+    (True, ("exec", "pod", "-c", "container", "--", "grep", "-iv")),
+    (True, ("exec", "pod", "--container", "x", "--", "env")),
     (True, ("apply", "-f", "manifest.yaml")),
     (True, ("apply", "-fmanifest.yaml")),
     (True, ("exec", "pod", "--", "grep", "-iv")),
