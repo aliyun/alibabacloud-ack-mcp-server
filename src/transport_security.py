@@ -38,7 +38,7 @@ def _strip_root_dot(value: str) -> str:
     if value.endswith("."):
         return value[:-1]
     host, sep, port = value.rpartition(":")
-    if port.isdecimal() and host.endswith("."):
+    if (port.isdecimal() or port == "*") and host.endswith("."):
         return f"{host[:-1]}{sep}{port}"
     return value
 

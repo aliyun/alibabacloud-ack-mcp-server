@@ -88,6 +88,16 @@ def test_allowlist_entries_with_root_dot():
     assert client.get("/", headers=[("host", "svc.example.invalid:8000"), ("origin", "http://other.invalid:8000")]).status_code == 403
 
 
+def test_wildcard_allowlist_entries_with_root_dot():
+    # A wildcard entry written with a trailing root dot must still match, with
+    # or without the dot in the request Host.
+    settings = TransportSecuritySettings(allowed_hosts=["svc.example.invalid.:*"])
+    client = TestClient(TransportSecurityMiddleware(PlainTextResponse("ok"), settings))
+    assert client.get("/", headers={"host": "svc.example.invalid.:8000"}).status_code == 200
+    assert client.get("/", headers={"host": "svc.example.invalid:8000"}).status_code == 200
+    assert client.get("/", headers={"host": "other.invalid:8000"}).status_code == 421
+
+
 @pytest.mark.parametrize(
     ("transport", "routes"),
     [("http", [("POST", "/mcp")]), ("sse", [("GET", "/sse"), ("POST", "/messages/")])],
