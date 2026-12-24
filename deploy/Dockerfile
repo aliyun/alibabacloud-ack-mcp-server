@@ -37,6 +37,10 @@ COPY src/ ./src/
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
+# Upgrade pip in the final image to pick up security fixes (CVE-2025-8869, CVE-2026-1703,
+# CVE-2026-13346, CVE-2026-3219, CVE-2026-6357, CVE-2026-8643)
+RUN pip install --no-cache-dir --upgrade "pip==26.3.1"
+
 # Install kubectl and other required tools
 # Install runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
