@@ -38,27 +38,17 @@ COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/pytho
 COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Install kubectl and other required tools
-# Install wget and other dependencies needed for kubectl
+# Install runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    wget \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Install kubectl with multi-arch support
-RUN set -ex; \
-    # Determine architecture for kubectl download
-    case "${TARGETARCH}" in \
-        amd64) KUBECTL_ARCH="amd64" ;; \
-        arm64) KUBECTL_ARCH="arm64" ;; \
-        *) echo "Unsupported architecture: ${TARGETARCH}" && exit 1 ;; \
-    esac; \
-    # Download and install kubectl
-    KUBECTL_VERSION=$(wget -qO- https://dl.k8s.io/release/stable.txt) && \
-    wget -O kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${KUBECTL_ARCH}/kubectl" && \
-    chmod +x kubectl && \
-    mv kubectl /usr/local/bin/ && \
-    # Verify kubectl installation
-    kubectl version --client
+# Install kubectl by copying from the official, version-pinned Kubernetes kubectl image
+ARG KUBECTL_VERSION=v1.38.0
+COPY --from=registry.k8s.io/kubectl:${KUBECTL_VERSION} /bin/kubectl /usr/local/bin/kubectl
+
+# Verify kubectl installation
+RUN kubectl version --client
 
 # Create a non-root user for security
 # Create user with home directory and proper permissions
