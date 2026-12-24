@@ -252,8 +252,8 @@ EOF
     echo "开始执行 AI 验证..."
     echo "----------------------------------------"
     
-    # 构建完整的bash命令并输出到stdout
-    local full_command="bash \"$verify_agent_script\" --openai-api-key \"$OPENAI_API_KEY\" --openai-base-url \"$OPENAI_BASE_URL\" --model \"$verify_model\" --prompt \"$combined_prompt\""
+    # 构建完整的bash命令并输出到stdout（密钥脱敏，防止泄露到日志）
+    local full_command="bash \"$verify_agent_script\" --openai-api-key *** --openai-base-url \"$OPENAI_BASE_URL\" --model \"$verify_model\" --prompt \"$combined_prompt\""
     echo "完整执行命令:"
     echo "$full_command"
     echo "----------------------------------------"
