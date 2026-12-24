@@ -62,6 +62,19 @@ def test_configured_allowlists():
     assert client.get("/", headers=[host, origin, origin]).status_code == 403
 
 
+def test_absolute_dns_names_with_root_dot():
+    settings = TransportSecuritySettings(
+        allowed_hosts=["ack-mcp-server.default.svc.cluster.local:8000"],
+        allowed_origins=["http://ack-mcp-server.default.svc.cluster.local:8000"],
+    )
+    client = TestClient(TransportSecurityMiddleware(PlainTextResponse("ok"), settings))
+    host = ("host", "ack-mcp-server.default.svc.cluster.local.:8000")
+    assert client.get("/", headers=[host]).status_code == 200
+    assert client.get("/", headers=[host, ("origin", "http://ack-mcp-server.default.svc.cluster.local.:8000")]).status_code == 200
+    assert client.get("/", headers=[host, ("origin", "http://other.invalid.:8000")]).status_code == 403
+    assert client.get("/", headers={host[0]: "ack-mcp-server.default.svc..:8000"}).status_code == 421
+
+
 @pytest.mark.parametrize(
     ("transport", "routes"),
     [("http", [("POST", "/mcp")]), ("sse", [("GET", "/sse"), ("POST", "/messages/")])],

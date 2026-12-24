@@ -10,7 +10,11 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 _LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 _DNS_LABEL = r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
-_AUTHORITY = re.compile(rf"(\[[a-fA-F0-9:.]+\]|{_DNS_LABEL}(?:\.{_DNS_LABEL})*)(?::([0-9]{{1,5}}))?")
+# A trailing dot marks an absolute DNS name (RFC 3986 §3.2.2); allow it in the
+# authority and normalize it away before exact allowlist comparison.
+_AUTHORITY = re.compile(
+    rf"(\[[a-fA-F0-9:.]+\]|{_DNS_LABEL}(?:\.{_DNS_LABEL})*\.?)(?::([0-9]{{1,5}}))?"
+)
 
 
 def _valid_authority(value: str) -> bool:
@@ -26,7 +30,21 @@ def _valid_authority(value: str) -> bool:
     return port is None or int(port) <= 65535
 
 
+def _strip_root_dot(value: str) -> str:
+    # A trailing dot is the DNS root label (never a digit port); otherwise it can
+    # only sit between host and port, e.g. "svc.cluster.local.:8000".
+    if value.startswith("["):
+        return value
+    if value.endswith("."):
+        return value[:-1]
+    host, sep, port = value.rpartition(":")
+    if port.isdecimal() and host.endswith("."):
+        return f"{host[:-1]}{sep}{port}"
+    return value
+
+
 def _matches_allowlist(value: str, allowed: set[str]) -> bool:
+    value = _strip_root_dot(value)
     base, _, port = value.rpartition(":")
     return value in allowed or (port.isdecimal() and f"{base}:*" in allowed)
 
