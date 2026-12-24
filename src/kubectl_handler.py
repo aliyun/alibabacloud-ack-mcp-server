@@ -128,7 +128,13 @@ def _is_interactive_flag(token: str) -> bool:
     return False
 
 
-_SECRET_VALUE_FLAGS = _FORBIDDEN_FLAGS_NORMALIZED | {'from-literal'}
+# Value-bearing flags of kubectl create secret / create deployment that carry
+# credentials or env-var payloads; their values never belong in logs/responses.
+_SECRET_VALUE_FLAGS = _FORBIDDEN_FLAGS_NORMALIZED | {
+    'from-literal',
+    'docker-password', 'docker-username', 'docker-email', 'docker-server',
+    'env',
+}
 
 
 def _redact_command(command: str) -> str:

@@ -610,3 +610,15 @@ async def test_invalid_cluster_id_response_masks_command():
     assert result.exit_code == 1
     assert result.command == "get pods --token=***"
     assert "SUPER_SECRET_TOKEN_XYZ" not in str(result.model_dump())
+
+
+def test_redact_command_masks_secret_subcommand_value_flags():
+    redact = module_under_test._redact_command
+    assert redact("create secret docker-registry reg --docker-password=hunter2") == \
+        "create secret docker-registry reg --docker-password=***"
+    assert redact("create secret docker-registry reg --docker-password hunter2") == \
+        "create secret docker-registry reg --docker-password ***"
+    assert redact("create deployment app --env=PASSWORD=hunter2") == \
+        "create deployment app --env=***"
+    assert redact("create deployment app --env PASSWORD=hunter2") == \
+        "create deployment app --env ***"
