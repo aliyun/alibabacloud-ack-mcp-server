@@ -137,7 +137,9 @@ def _redact_command(command: str) -> str:
     try:
         tokens = shlex.split(command)
     except ValueError:
-        return command
+        # Unparseable commands never ran; fail closed rather than echoing
+        # possibly secret-bearing raw text.
+        return "<redacted: unparseable command>"
     out: list[str] = []
     masked = False
     i = 0
@@ -783,7 +785,7 @@ assistant: exec my-pod -- /bin/sh -c "your command here"""
                     "cluster_id": cluster_id
                 }
                 return KubectlOutput(
-                    command=command,
+                    command=_redact_command(command),
                     stdout="",
                     stderr=error_msg,
                     exit_code=1,

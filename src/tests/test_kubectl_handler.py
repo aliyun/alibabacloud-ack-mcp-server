@@ -593,3 +593,20 @@ def test_redact_command_masks_secret_flag_values():
     assert redact("get pods -s https://evil.example:8080") == "get pods -s ***"
     assert redact("logs pod -f -p") == "logs pod -f -p"
     assert redact('exec pod -- grep -iv "two words"') == 'exec pod -- grep -iv "two words"'
+
+
+def test_redact_command_fails_closed_on_unparseable_input():
+    assert module_under_test._redact_command("get pods --token=SECRET 'oops") == \
+        "<redacted: unparseable command>"
+
+
+@pytest.mark.asyncio
+async def test_invalid_cluster_id_response_masks_command():
+    _, tool = make_handler_and_tool()
+    ctx = FakeContext(None)
+
+    result = await tool(ctx, command="get pods --token=SUPER_SECRET_TOKEN_XYZ", cluster_id="not-a-cluster-id")
+
+    assert result.exit_code == 1
+    assert result.command == "get pods --token=***"
+    assert "SUPER_SECRET_TOKEN_XYZ" not in str(result.model_dump())
