@@ -279,7 +279,7 @@ def main():
         "--version",
         "-v",
         action="version",
-        version="%(prog)s 1.0.0"
+        version="%(prog)s 1.2.0"
     )
     
     # Reject the removed credential flags before argparse: its "unrecognized
