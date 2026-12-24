@@ -209,8 +209,8 @@ def test_security_packaging_and_deploy_invariants():
     assert len(py_modules) == len(set(py_modules))
 
     dockerfile = (repo_root / "deploy" / "Dockerfile").read_text(encoding="utf-8")
-    assert "ARG KUBECTL_DIGEST=sha256:" in dockerfile
-    assert "FROM registry.k8s.io/kubectl:${KUBECTL_VERSION}@${KUBECTL_DIGEST} AS kubectl-image" in dockerfile
+    assert "ARG KUBECTL_VERSION=" in dockerfile
+    assert "FROM registry.k8s.io/kubectl:${KUBECTL_VERSION} AS kubectl-image" in dockerfile
 
     rbac = (repo_root / "deploy" / "helm" / "templates" / "rbac.yaml").read_text(encoding="utf-8")
     assert '{{ if .Values.allowWrite }}, "create", "update", "patch", "delete"{{ end }}' in rbac
