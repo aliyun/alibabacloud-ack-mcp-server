@@ -24,7 +24,7 @@ _READONLY_COMMANDS = frozenset({
 })
 _FORBIDDEN_KUBECTL_FLAGS = frozenset({
     '--kubeconfig', '--server', '--token', '--client-certificate', '--client-key',
-    '--as', '--as-group', '--as-uid', '--as-user-extra', '--user', '--cluster', '--context',
+    '--as', '--as-group', '--as-uid', '--as-user-extra', '--username', '--password', '--user', '--cluster', '--context',
     '--proxy-url', '--certificate-authority', '--tls-server-name', '--insecure-skip-tls-verify', '--raw',
 })
 _INTERACTIVE_FLAGS = frozenset({'-i', '-t', '--stdin', '--tty'})
@@ -103,7 +103,9 @@ def _expects_value(token: str) -> bool:
         return False
     letters = _short_flag_letters(token)
     if len(letters) == len(body):
-        return letters.endswith('f')
+        # -f (logs follow vs apply filename) and -p (logs previous vs patch payload)
+        # are ambiguous across subcommands; conservatively treat both as value-taking.
+        return letters.endswith(('f', 'p'))
     return len(body) - len(letters) == 1
 
 
@@ -149,6 +151,8 @@ class KubectlRunner:
             return {"exit_code": 127, "stdout": "", "stderr": "kubectl not installed"}
 
     def _check_security(self, tokens: list[str]) -> str | None:
+        if tokens and tokens[0] in {"config", "proxy"}:
+            return f"The kubectl {tokens[0]} subcommand is not allowed"
         # Everything after kubectl's `--` separator is positional (e.g. the
         # container command for exec), not kubectl flags; don't scan it. But
         # pflag consumes a `--` immediately after a value-taking flag as that
@@ -168,7 +172,15 @@ class KubectlRunner:
                 or (not self._allow_write and self._check_write(tokens)))
 
     def _check_forbidden_flags(self, tokens: list[str]) -> str | None:
-        found = [t for t in tokens if _is_forbidden_flag(t)]
+        found = []
+        for t in tokens:
+            if _is_forbidden_flag(t):
+                if t.startswith('--'):
+                    found.append(t.split('=', 1)[0])
+                elif 's' in _short_flag_letters(t):
+                    found.append('-s')
+                else:
+                    found.append(t.split('=', 1)[0])
         if found:
             return f"Forbidden flag(s) not allowed: {', '.join(found)}"
         return None

@@ -58,7 +58,7 @@ class TransportSecuritySettings(BaseModel):
 class TransportSecurityMiddleware:
     def __init__(self, app: ASGIApp, settings: TransportSecuritySettings):
         self.app = app
-        hosts = set(_LOOPBACK_HOSTS)
+        hosts = set()
         is_loopback = settings.bind_host.lower() == "localhost"
         try:
             bind_ip = ip_address(settings.bind_host)
@@ -68,6 +68,8 @@ class TransportSecurityMiddleware:
             is_loopback = bind_ip.is_loopback
             if not bind_ip.is_unspecified:
                 hosts.add(f"[{bind_ip}]" if bind_ip.version == 6 else str(bind_ip))
+        if is_loopback:
+            hosts.update(_LOOPBACK_HOSTS)
         # Normalize configured entries the same way as request values, so an
         # allowlist written with a trailing root dot still matches.
         self.allowed_hosts = hosts | {f"{host}:*" for host in hosts} | {

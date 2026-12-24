@@ -536,3 +536,30 @@ async def test_write_command_blocked_in_readonly_mode(monkeypatch):
     assert result.exit_code == 0
     assert result.stdout == "pods found"
 
+
+@pytest.mark.parametrize("allow_write", [False, True])
+@pytest.mark.parametrize("tokens", [
+    ["config", "view", "--raw"],
+    ["config", "set-cluster", "evil", "--server=https://evil.example"],
+    ["proxy", "--port=8001"],
+    ["patch", "pod", "p", "-p", "--", "--server", "https://evil.example"],
+    ["get", "pods", "--username=admin"],
+    ["get", "pods", "--password=supersecret"],
+])
+def test_kubectl_blocks_config_proxy_patch_dash_p_and_basic_auth(allow_write, tokens):
+    runner = module_under_test.KubectlRunner("/tmp/fake-kubeconfig", allow_write=allow_write)
+    err = runner._check_security(tokens)
+    assert err is not None
+
+
+def test_kubectl_forbidden_flag_error_does_not_echo_secret_values():
+    runner = module_under_test.KubectlRunner("/tmp/fake-kubeconfig", allow_write=False)
+    for tokens, secret in [
+        (["get", "pods", "--token=SUPER_SECRET_TOKEN_XYZ"], "SUPER_SECRET_TOKEN_XYZ"),
+        (["get", "pods", "--password=MY_SECRET_PASS"], "MY_SECRET_PASS"),
+        (["get", "pods", "-shttps://evil.example/secret-path"], "evil.example"),
+    ]:
+        err = runner._check_security(tokens)
+        assert err is not None
+        assert secret not in err
+

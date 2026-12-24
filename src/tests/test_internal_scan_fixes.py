@@ -186,3 +186,34 @@ def test_abbreviated_unknown_args_rejected_without_echo(monkeypatch, capsys, arg
     stderr = capsys.readouterr().err
     assert "AKIAFAKEID123" not in stderr
     assert "FAKESECRET" not in stderr
+
+
+def test_redact_url_handles_uppercase_scheme_and_fragment():
+    from models import redact_url
+
+    redacted = redact_url("HTTPS://prom.internal.example/api/v1/query?token=abc#access_token=secret123")
+    assert redacted == "https://***/api/v1/query?***#***"
+    assert "prom.internal.example" not in redacted
+    assert "abc" not in redacted
+    assert "secret123" not in redacted
+
+
+def test_security_packaging_and_deploy_invariants():
+    from pathlib import Path
+    import tomllib
+
+    repo_root = Path(__file__).resolve().parents[2]
+    pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+    py_modules = pyproject["tool"]["setuptools"]["py-modules"]
+    assert "transport_security" in py_modules
+    assert len(py_modules) == len(set(py_modules))
+
+    dockerfile = (repo_root / "deploy" / "Dockerfile").read_text(encoding="utf-8")
+    assert "ARG KUBECTL_DIGEST=sha256:" in dockerfile
+    assert "FROM registry.k8s.io/kubectl:${KUBECTL_VERSION}@${KUBECTL_DIGEST} AS kubectl-image" in dockerfile
+
+    rbac = (repo_root / "deploy" / "helm" / "templates" / "rbac.yaml").read_text(encoding="utf-8")
+    assert '{{ if .Values.allowWrite }}, "create", "update", "patch", "delete"{{ end }}' in rbac
+
+    benchmark = (repo_root / "benchmarks" / "run_benchmark.sh").read_text(encoding="utf-8")
+    assert 'echo "$full_command"' not in benchmark
