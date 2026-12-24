@@ -30,9 +30,13 @@ _FORBIDDEN_KUBECTL_FLAGS = frozenset({
 _INTERACTIVE_FLAGS = frozenset({'-i', '-t', '--stdin', '--tty'})
 _WORKLOAD_TYPES = frozenset({'deployment', 'statefulset', 'daemonset', 'replicaset'})
 _FORBIDDEN_FLAGS_NORMALIZED = frozenset(f.lstrip('-') for f in _FORBIDDEN_KUBECTL_FLAGS)
-# kubectl shorthands that never consume a value; every other shorthand takes one,
-# so the rest of an attached form like -ojson is a value, not more flags.
-_BOOL_SHORT_FLAGS = frozenset('Ahitw')
+# kubectl shorthands that never consume a value (A h i t w R p), plus f, which is
+# valueless for some commands (logs -f follow) and value-taking for others
+# (get/apply -f filename). Every other shorthand takes a value, so the rest of an
+# attached form like -ojson is a value, not more flags. A cluster containing s
+# after these letters (e.g. -fs, -fsecret.yaml) cannot be told apart from the
+# --server shorthand without command-specific tables, so it is rejected.
+_CONTINUING_SHORT_FLAGS = frozenset('AhitwRpf')
 
 
 def validate_kubernetes_name(name: str, context: str = "resource") -> str:
@@ -71,7 +75,7 @@ def _short_flag_letters(token: str) -> str:
     value-taking or unknown shorthand, whose remainder is an attached value."""
     letters = []
     for ch in token.lstrip('-'):
-        if ch != 's' and ch not in _BOOL_SHORT_FLAGS:
+        if ch not in _CONTINUING_SHORT_FLAGS and ch != 's':
             break
         letters.append(ch)
         if ch == 's':
@@ -121,8 +125,14 @@ class KubectlRunner:
             return {"exit_code": 127, "stdout": "", "stderr": "kubectl not installed"}
 
     def _check_security(self, tokens: list[str]) -> str | None:
-        return (self._check_forbidden_flags(tokens)
-                or self._check_interactive(tokens)
+        # Everything after kubectl's `--` separator is positional (e.g. the
+        # container command for exec), not kubectl flags; don't scan it.
+        if "--" in tokens:
+            flag_tokens = tokens[:tokens.index("--")]
+        else:
+            flag_tokens = tokens
+        return (self._check_forbidden_flags(flag_tokens)
+                or self._check_interactive(flag_tokens)
                 or (not self._allow_write and self._check_write(tokens)))
 
     def _check_forbidden_flags(self, tokens: list[str]) -> str | None:

@@ -52,7 +52,9 @@ class DummyCompleted:
     ("-s=placeholder",),
     ("-splaceholder",),
     ("-As", "placeholder"),
-    ("--", "-s=placeholder"),
+    ("-fs", "http://evil.example:8080"),
+    ("-Rs", "placeholder"),
+    ("-fsecret.yaml",),
     ("--server", "placeholder"),
     ("--certificate-authority", "placeholder"),
     ("--tls-server-name=placeholder",),
@@ -85,7 +87,14 @@ def test_runner_rejects_connection_overrides(monkeypatch, allow_write, options):
     (False, ("get", "pods", "-nmonitoring-system")),
     (False, ("get", "pods", "-Anmonitoring-system")),
     (False, ("get", "pods", "-A", "-w")),
+    (False, ("get", "pods", "-R")),
+    (False, ("logs", "pod", "-f", "-p")),
+    # After kubectl's `--` separator everything is positional, including a
+    # token that would look like a forbidden kubectl flag.
+    (False, ("get", "pods", "--", "-s=placeholder")),
     (True, ("apply", "-f", "manifest.yaml")),
+    (True, ("apply", "-fmanifest.yaml")),
+    (True, ("exec", "pod", "--", "grep", "-iv")),
 ])
 def test_runner_preserves_allowed_options(monkeypatch, allow_write, args):
     def fake_run(argv, **kwargs):
