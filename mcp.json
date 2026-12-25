@@ -3,7 +3,7 @@
     "ack-mcp-server": {
       "type": "stdio",
       "command": "python",
-      "args": ["-m", "src.main_server", "--transport=stdio", "--allow-write"],
+      "args": ["-m", "src.main_server", "--transport=stdio"],
       "env": {
         "PYTHONPATH": "src"
       }

@@ -9,15 +9,19 @@ accessKeySecret: <your-access-key-secret>
 
 transport: sse
 port: 8000
-allowWrite: true
+# Enable write operations only as an explicit, deliberate step.
+allowWrite: false
 
 # Host binding address. Use "127.0.0.1" for localhost-only access (recommended for security).
-# Use "0.0.0.0" to expose to all network interfaces (requires proper authentication and Origin validation).
+# Use "0.0.0.0" for all interfaces only with authentication and appropriate allowlists.
 host: "127.0.0.1"
+# Comma-separated trusted Host authorities and browser Origins for HTTP/SSE.
+allowedHosts: ""
+allowedOrigins: ""
 
 image:
   registry: registry-cn-beijing.ack.aliyuncs.com/acs/ack-mcp-server
-  tag: "v1.1.0-4e2343f-aliyun"
+  tag: "v1.2.0-35d3ea9-aliyun"
   pullPolicy: Always
 
 # Probes (disabled as per requirements)
@@ -27,6 +31,13 @@ readinessProbe: { }
 serviceAccount:
   create: true
   annotations: { }
+  # Set true only for INCLUSTER kubeconfig mode, which needs the ServiceAccount token.
+  automountServiceAccountToken: false
+
+rbac:
+  # Opt-in: grant Secret read access (namespace Role and cluster-wide ClusterRole).
+  # Off by default to enforce least privilege.
+  allowSecretsRead: false
 
 # Replica count for each service
 replicaCount: 1

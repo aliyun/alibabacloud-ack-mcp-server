@@ -4,6 +4,7 @@
   - [报告安全问题](#报告安全问题)
   - [漏洞管理计划](#漏洞管理计划)
     - [关键更新和安全通知](#关键更新和安全通知)
+  - [Kubectl Connection Settings](#kubectl-connection-settings)
   - [Network Security Configuration](#network-security-configuration)
     - [Host Binding](#host-binding)
     - [DNS Rebinding Protection](#dns-rebinding-protection)
@@ -26,6 +27,10 @@
 2. [Dependabot](https://dependabot.com/) 依赖更新
 3. 自动化的Trivy安全扫描
 
+## Kubectl Connection Settings
+
+`ack_kubectl` uses the kubeconfig selected by the server. It rejects caller-supplied overrides for the API server, credentials, and TLS trust settings in both read-only and write modes. Benign short-option values work in any form (e.g., `-n kube-system`, `-n=kube-system`, or `-nmonitoring-system`); only actual restricted shorthands such as `-s` are rejected.
+
 ## Network Security Configuration
 
 ### Host Binding
@@ -33,20 +38,19 @@
 By default, the server binds to `127.0.0.1` (localhost), which only allows local access. This is the recommended configuration for development environments.
 
 - **Development**: Use `localhost` or `127.0.0.1` (default) for local-only access.
-- **Production**: If network access is required, change the `--host` parameter, but **always** combine it with Origin validation (`--allowed-origins`) and authentication (e.g., reverse proxy). Using a reverse proxy (such as Nginx or Envoy) in front of the server is strongly recommended for production deployments.
+- **Production**: If network access is required, configure the bind address, the trusted Host and Origin allowlists, and authentication (e.g., through a reverse proxy). Host and Origin validation do not authenticate callers.
 
 ### DNS Rebinding Protection
 
-The server includes a built-in Origin header validation middleware, compliant with the **MCP 2025-03-26 specification MUST-level requirement** for DNS rebinding protection.
+The server checks Host and Origin before routing requests on the HTTP and SSE transports.
 
-**How it works:**
-
-- Requests **without** an `Origin` header (e.g., non-browser direct API calls) are allowed through.
-- When an explicit `--allowed-origins` list is configured, requests whose `Origin` is **not in the allow list** receive a `403 Forbidden` response.
-- When the server is bound to `localhost`/`127.0.0.1` and no explicit allowed origins are configured, only localhost origins are automatically permitted; other origins receive `403 Forbidden`.
-- **Important:** When the server is bound to a non-localhost address (e.g., `0.0.0.0`) and no `--allowed-origins` are configured, **all requests with `Origin` headers will be rejected** with `403 Forbidden`. You **must** configure `--allowed-origins` or `ALLOWED_ORIGINS` before exposing the server to the network.
+- When bound to a loopback address, Host must match `localhost`, `127.0.0.1`, or `[::1]`. On any other bind, the loopback Host names are not trusted: Host must match the concrete bind IP or a configured trusted Host. Binding a concrete non-loopback IP adds that IP to the trusted Host set by default, so clients sending the bind IP as Host pass without configuration. A wildcard bind (`0.0.0.0`, `::`) trusts no Host value by default and requires `--allowed-hosts` entries for the Host value clients actually send. Missing or invalid Host receives `421 Misdirected Request`; wildcard bind addresses are not trusted Host values by default.
+- A request without Origin can proceed only if Host is valid. An explicit Origin list replaces the Origin defaults.
+- Without an explicit Origin list, a loopback bind accepts HTTP(S) origins on `localhost`, `127.0.0.1`, and `[::1]`, with or without a port. A non-loopback bind rejects every request that carries Origin. Invalid Origin receives `403 Forbidden` when Host is valid.
 
 **Configuration:**
+
+Use `--allowed-hosts` or `ALLOWED_HOSTS` to add comma-separated trusted authorities as received by the backend. Specify an exact hostname or IP (bracket IPv6), with or without an explicit port as sent by the client. A `:*` suffix accepts any valid explicit port for that exact hostname or IP; hostname wildcards are not supported. For example, `mcp.example.com,mcp.example.com:443` allows both forms. Configure this for Service or proxy names before upgrading existing networked deployments.
 
 Use the `--allowed-origins` CLI parameter (comma-separated list):
 

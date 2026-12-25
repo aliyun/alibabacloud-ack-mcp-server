@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "alibabacloud-ack-mcp-server"
-version = "1.0.2"
+version = "1.2.0"
 description = "AlibabaCloud Container Service MCP Server (ack-mcp-server)"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -91,10 +91,10 @@ py-modules = [
     "ack_prometheus_handler",
     "kubectl_handler",
     "ack_autoscaling_handler",
-    "ack_cost_analysis_handler",
     "main_server",
     "models",
     "runtime_provider",
+    "transport_security",
     "config",
 ]
 

@@ -23,13 +23,31 @@ _READONLY_COMMANDS = frozenset({
     "options", "top", "version",
 })
 _FORBIDDEN_KUBECTL_FLAGS = frozenset({
-    '--kubeconfig', '--server', '--token', '--client-certificate', '--client-key',
-    '--as', '--as-group', '--user', '--cluster', '--context',
-    '--insecure-skip-tls-verify', '--raw',
+    '--kubeconfig', '--server', '--token',
+    '--client-certificate', '--client-key',
+    '--as', '--as-group', '--as-uid', '--as-user-extra', '--username', '--password', '--user', '--cluster', '--context',
+    '--proxy-url', '--certificate-authority', '--tls-server-name', '--insecure-skip-tls-verify', '--raw',
 })
 _INTERACTIVE_FLAGS = frozenset({'-i', '-t', '--stdin', '--tty'})
 _WORKLOAD_TYPES = frozenset({'deployment', 'statefulset', 'daemonset', 'replicaset'})
 _FORBIDDEN_FLAGS_NORMALIZED = frozenset(f.lstrip('-') for f in _FORBIDDEN_KUBECTL_FLAGS)
+# kubectl shorthands that never consume a value (A h i t w R p), plus f, which is
+# valueless for some commands (logs -f follow) and value-taking for others
+# (get/apply -f filename). Every other shorthand takes a value, so the rest of an
+# attached form like -ojson is a value, not more flags. A cluster containing s
+# after these letters (e.g. -fs, -fsecret.yaml) cannot be told apart from the
+# --server shorthand without command-specific tables, so it is rejected.
+_CONTINUING_SHORT_FLAGS = frozenset('AhitwRpfq')
+# Long kubectl flags that take no value; a bare unknown long flag is assumed
+# to take one, so a `--` right after it is treated as consumed (see
+# _check_security) rather than as the positional-argument separator.
+_BOOL_LONG_FLAGS = frozenset({
+    'all', 'all-namespaces', 'follow', 'ignore-not-found', 'previous',
+    'recursive', 'show-labels', 'stdin', 'timestamps', 'tty', 'watch', 'watch-only',
+    # exec's -q/--quiet is a no-value boolean in every kubectl subcommand that
+    # offers it, so it must not swallow the `--` separator as its value.
+    'quiet',
+})
 
 
 def validate_kubernetes_name(name: str, context: str = "resource") -> str:
@@ -63,19 +81,115 @@ def validate_workload_type(workload_type: str) -> str:
     return normalized
 
 
+def _short_flag_letters(token: str) -> str:
+    """Leading shorthand flag letters of a single-dash token; stops at the first
+    value-taking or unknown shorthand, whose remainder is an attached value."""
+    letters = []
+    for ch in token.lstrip('-'):
+        if ch not in _CONTINUING_SHORT_FLAGS and ch != 's':
+            break
+        letters.append(ch)
+        if ch == 's':
+            break
+    return ''.join(letters)
+
+
+def _expects_value(token: str) -> bool:
+    """Whether kubectl (pflag) would take the NEXT argv token as this flag's
+    value. Unknown long flags and the ambiguous -f are conservatively treated
+    as value-taking."""
+    if token.startswith('--'):
+        return '=' not in token and token[2:] not in _BOOL_LONG_FLAGS
+    if not token.startswith('-'):
+        return False
+    body = token.lstrip('-')
+    if not body:
+        return False
+    letters = _short_flag_letters(token)
+    if len(letters) == len(body):
+        # -f (logs follow vs apply filename) and -p (logs previous vs patch payload)
+        # are ambiguous across subcommands; conservatively treat both as value-taking.
+        return letters.endswith(('f', 'p'))
+    return len(body) - len(letters) == 1
+
+
 def _is_forbidden_flag(token: str) -> bool:
     if not token.startswith('-'):
         return False
-    normalized = token.lstrip('-').split('=', 1)[0]
-    return normalized in _FORBIDDEN_FLAGS_NORMALIZED
+    name = token.lstrip('-').split('=', 1)[0]
+    if name.replace('_', '-') in _FORBIDDEN_FLAGS_NORMALIZED:
+        return True
+    return not token.startswith('--') and 's' in _short_flag_letters(token)
 
 
 def _is_interactive_flag(token: str) -> bool:
     if token in _INTERACTIVE_FLAGS:
         return True
-    if token.startswith('-') and not token.startswith('--') and 'i' in token and 't' in token:
-        return True
+    if token.startswith('-') and not token.startswith('--'):
+        letters = _short_flag_letters(token)
+        return 'i' in letters or 't' in letters
     return False
+
+
+# Value-bearing flags of kubectl create secret / create deployment that carry
+# credentials or env-var payloads; their values never belong in logs/responses.
+# `patch` payloads can embed secret material (e.g. stringData) and get the same
+# treatment.
+_SECRET_VALUE_FLAGS = _FORBIDDEN_FLAGS_NORMALIZED | {
+    'from-literal',
+    'docker-password', 'docker-username', 'docker-email', 'docker-server',
+    'env',
+    'patch',
+}
+
+
+def _redact_command(command: str) -> str:
+    """Mask secret flag values in a kubectl command line. Commands without
+    such flags are returned byte-for-byte unchanged (quoting preserved)."""
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        # Unparseable commands never ran; fail closed rather than echoing
+        # possibly secret-bearing raw text.
+        return "<redacted: unparseable command>"
+    out: list[str] = []
+    masked = False
+    subcommand = tokens[0] if tokens else ""
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if token.startswith('--'):
+            name, eq, _ = token.partition('=')
+            if name.lstrip('-').replace('_', '-') in _SECRET_VALUE_FLAGS:
+                masked = True
+                if eq:
+                    out.append(f"{name}=***")
+                else:
+                    out.append(name)
+                    if i + 1 < len(tokens):
+                        out.append("***")
+                        i += 1
+                i += 1
+                continue
+        elif token.startswith('-'):
+            letters = _short_flag_letters(token)
+            # -p carries the patch payload (which can embed secret material)
+            # but only for the patch subcommand; for logs it is a boolean.
+            secret_short = 's' in letters or ('p' in letters and subcommand == "patch")
+            if secret_short:
+                masked = True
+                if len(token.lstrip('-')) > len(letters):
+                    out.append(f"-{letters}***")
+                else:
+                    out.append(token)
+                    if i + 1 < len(tokens):
+                        out.append("***")
+                        i += 1
+                i += 1
+                continue
+        out.append(token)
+        i += 1
+    return " ".join(out) if masked else command
 
 
 class KubectlRunner:
@@ -102,12 +216,42 @@ class KubectlRunner:
             return {"exit_code": 127, "stdout": "", "stderr": "kubectl not installed"}
 
     def _check_security(self, tokens: list[str]) -> str | None:
-        return (self._check_forbidden_flags(tokens)
-                or self._check_interactive(tokens)
+        if tokens and tokens[0] in {"config", "proxy"}:
+            return f"The kubectl {tokens[0]} subcommand is not allowed"
+        # kubectl also accepts global flags before the subcommand, which would
+        # bypass every tokens[0]-based check below (e.g. '--namespace default
+        # config view'); leading flags have no legitimate use for this tool.
+        if tokens and tokens[0].startswith("-"):
+            return "Global flags before the subcommand are not supported; start with the kubectl subcommand (e.g. 'get pods')"
+
+        # Everything after kubectl's `--` separator is positional (e.g. the
+        # container command for exec), not kubectl flags; don't scan it. But
+        # pflag consumes a `--` immediately after a value-taking flag as that
+        # flag's value, making the following tokens live flags we would skip;
+        # reject that ambiguous form instead of trying to emulate pflag.
+        if "--" in tokens:
+            sep = tokens.index("--")
+            if sep > 0 and _expects_value(tokens[sep - 1]):
+                return ("Ambiguous '--' after a value-taking flag; attach the "
+                        "value explicitly (e.g. '-o=json' or '--output=json') "
+                        "instead of relying on the separator")
+            flag_tokens = tokens[:sep]
+        else:
+            flag_tokens = tokens
+        return (self._check_forbidden_flags(flag_tokens)
+                or self._check_interactive(flag_tokens)
                 or (not self._allow_write and self._check_write(tokens)))
 
     def _check_forbidden_flags(self, tokens: list[str]) -> str | None:
-        found = [t for t in tokens if _is_forbidden_flag(t)]
+        found = []
+        for t in tokens:
+            if _is_forbidden_flag(t):
+                if t.startswith('--'):
+                    found.append(t.split('=', 1)[0])
+                elif 's' in _short_flag_letters(t):
+                    found.append('-s')
+                else:
+                    found.append(t.split('=', 1)[0])
         if found:
             return f"Forbidden flag(s) not allowed: {', '.join(found)}"
         return None
@@ -584,7 +728,7 @@ class KubectlHandler:
         cmd_duration = int(time.time() * 1000) - cmd_start
         execution_log.api_calls.append({
             "api": "KubectlCommand",
-            "command": command,
+            "command": _redact_command(command),
             "type": "normal",
             "duration_ms": cmd_duration,
             "exit_code": result["exit_code"],
@@ -664,7 +808,7 @@ assistant: exec my-pod -- /bin/sh -c "your command here"""
                     "cluster_id": cluster_id
                 }
                 return KubectlOutput(
-                    command=command,
+                    command=_redact_command(command),
                     stdout="",
                     stderr=error_msg,
                     exit_code=1,
@@ -685,7 +829,7 @@ assistant: exec my-pod -- /bin/sh -c "your command here"""
                 execution_log.duration_ms = int(time.time() * 1000) - start_ms
 
                 return KubectlOutput(
-                    command=command,
+                    command=_redact_command(command),
                     stdout=result["stdout"],
                     stderr=result["stderr"],
                     exit_code=result["exit_code"],
@@ -700,10 +844,10 @@ assistant: exec my-pod -- /bin/sh -c "your command here"""
                 execution_log.metadata = {
                     "error_type": type(e).__name__,
                     "failure_stage": "kubectl_execution",
-                    "command": command
+                    "command": _redact_command(command)
                 }
                 return KubectlOutput(
-                    command=command,
+                    command=_redact_command(command),
                     stdout="",
                     stderr=str(e),
                     exit_code=1,

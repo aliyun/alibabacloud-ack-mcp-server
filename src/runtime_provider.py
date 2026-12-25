@@ -2,6 +2,7 @@
 
 import os
 import json
+import re
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Dict, Any, List
 from loguru import logger
@@ -20,6 +21,20 @@ try:
     from interfaces.runtime_provider import RuntimeProvider
 except ImportError:
     from .interfaces.runtime_provider import RuntimeProvider
+
+_REGION_RE = re.compile(r'^[a-z][a-z0-9-]{0,63}$')
+
+
+def validate_region_id(region: str, allow_center: bool = False) -> str:
+    if region == "CENTER" and allow_center:
+        return region
+    if not region or not _REGION_RE.match(region):
+        # Fixed message with a capped, repr-quoted echo: an invalid region is
+        # arbitrary caller input and must not flow into logs/responses unbounded.
+        raise ValueError(
+            f"Invalid region_id (expected {_REGION_RE.pattern}), got: {(region or '')[:32]!r}"
+        )
+    return region
 
 
 class ACKClusterRuntimeProvider(RuntimeProvider):
@@ -68,8 +83,12 @@ class ACKClusterRuntimeProvider(RuntimeProvider):
                 if target_region == "CENTER":
                     cs_config.endpoint = "cs.aliyuncs.com"
                 else:
-                    cs_config.region_id = target_region or effective_cfg.get("region_id") or config.get("region_id")
-                    cs_config.endpoint = f"cs.{cs_config.region_id}.aliyuncs.com"
+                    # Validate the region that will actually build the endpoint,
+                    # after the config fallback, so empty callers keep working.
+                    region = target_region or effective_cfg.get("region_id") or config.get("region_id")
+                    validate_region_id(region)
+                    cs_config.region_id = region
+                    cs_config.endpoint = f"cs.{region}.aliyuncs.com"
                 client = CS20151215Client(cs_config)
                 logger.debug(f"Created new CS client for region: {target_region}")
                 return client
@@ -91,6 +110,7 @@ class ACKClusterRuntimeProvider(RuntimeProvider):
                 if effective_cfg.get("access_key_secret"):
                     arms_cfg.access_key_secret = effective_cfg.get("access_key_secret")
                 region = region_id or effective_cfg.get("region_id") or config.get("region_id") or "cn-hangzhou"
+                validate_region_id(region)
                 arms_cfg.region_id = region
                 arms_cfg.endpoint = f"arms.{region}.aliyuncs.com"
                 return ARMSClient(arms_cfg)
@@ -106,6 +126,7 @@ class ACKClusterRuntimeProvider(RuntimeProvider):
             def sls_client_factory(region_id: str, cfg: Dict[str, Any]):
                 """每次调用都重新创建 SLS 客户端，不使用缓存。"""
                 try:
+                    validate_region_id(region_id)
                     # 获取访问密钥
                     effective_cfg = (cfg or {})
                     access_key_id = effective_cfg.get("access_key_id") or config.get("access_key_id") or os.getenv("ACCESS_KEY_ID")

@@ -55,7 +55,7 @@ Helm Chart 通过 `host` values 参数配置服务绑定地址，默认为 `127.
 
 - **Ingress + TLS**：配合 Kubernetes Ingress Controller（如 Nginx Ingress、ALB Ingress）实现 TLS 终止，确保 HTTPS 加密传输。
 - **NetworkPolicy**：使用 Kubernetes NetworkPolicy 限制 Pod 的网络访问范围，仅允许必要的流量。
-- **Origin 白名单**：配置 `--allowed-origins` 参数或 `ALLOWED_ORIGINS` 环境变量，限制允许的请求来源。
+- **Host 与 Origin 白名单**：通过 `--allowed-hosts` / `ALLOWED_HOSTS` 为 Service、Ingress 或 Docker 访问配置后端收到的可信 Host；通过 `--allowed-origins` / `ALLOWED_ORIGINS` 配置可信浏览器来源。Helm 对应参数为 `allowedHosts` 和 `allowedOrigins`，均接受逗号分隔的字符串。白名单不能代替认证。
 - **Service Mesh**：考虑使用 Service Mesh（如 Istio）实现 mTLS 双向认证，增强服务间通信安全。
 
 更多安全配置详见 [SECURITY.md](../SECURITY.md)。

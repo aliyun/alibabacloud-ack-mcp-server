@@ -121,7 +121,7 @@ class DiagnoseHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="WriteOperationNotAllowed", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
 
             try:
@@ -137,7 +137,7 @@ class DiagnoseHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="InvalidTarget", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
 
             # 获取 CS 客户端
@@ -184,7 +184,7 @@ class DiagnoseHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="NoTaskId", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
             
             # Concise logging for success
@@ -206,7 +206,7 @@ class DiagnoseHandler:
             if isinstance(result, GetDiagnoseResourceResultOutput):
                 result.execution_log = execution_log
             elif isinstance(result, dict):
-                result["execution_log"] = execution_log
+                if enable_execution_log_ctx.get(): result["execution_log"] = execution_log
             
             execution_log.end_time = datetime.utcnow().isoformat() + "Z"
             execution_log.duration_ms = int(time.time() * 1000) - start_ms
@@ -233,7 +233,7 @@ class DiagnoseHandler:
 
             return {
                 "error": ErrorModel(error_code=error_code, error_message=str(e)).model_dump(),
-                "execution_log": execution_log
+                **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
             }
 
     async def get_diagnose_resource_result(
@@ -294,7 +294,7 @@ class DiagnoseHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="NoResponse", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
 
             # 提取结果信息
@@ -350,7 +350,7 @@ class DiagnoseHandler:
 
             return {
                 "error": ErrorModel(error_code=error_code, error_message=str(e)).model_dump(),
-                "execution_log": execution_log
+                **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
             }
 
     async def wait_for_diagnosis_completion(

@@ -26,6 +26,7 @@ import sys
 from typing import Dict, Any, Optional, Literal
 from loguru import logger
 from fastmcp import FastMCP
+from starlette.middleware import Middleware
 
 from ack_audit_log_handler import ACKAuditLogHandler
 from ack_controlplane_log_handler import ACKControlPlaneLogHandler
@@ -184,8 +185,15 @@ def main():
     if DOTENV_AVAILABLE:
         load_dotenv()
         logger.info("Loaded configuration from .env file")
-    
-    parser = argparse.ArgumentParser(
+
+    class _SafeArgumentParser(argparse.ArgumentParser):
+        # argparse's default error path echoes the offending argv (e.g.
+        # "unrecognized arguments: --access-key-i=SECRET"); startup errors must
+        # never echo values, so report a fixed message instead.
+        def error(self, message):
+            self.exit(2, f"{self.format_usage()}error: invalid arguments (values hidden); run with --help\n")
+
+    parser = _SafeArgumentParser(
         description="AlibabaCloud Container Service Main MCP Server with Microservices Architecture"
     )
     parser.add_argument(
@@ -220,16 +228,6 @@ def main():
         "-r",
         type=str,
         help="AlibabaCloud region (default: from env REGION_ID or cn-hangzhou)"
-    )
-    parser.add_argument(
-        "--access-key-id",
-        type=str,
-        help="[DEPRECATED] AlibabaCloud Access Key ID (default: from env ACCESS_KEY_ID). Use --access-key-file or environment variables instead."
-    )
-    parser.add_argument(
-        "--access-key-secret",
-        type=str,
-        help="[DEPRECATED] AlibabaCloud Access Key Secret (default: from env ACCESS_KEY_SECRET). Use --access-key-file or environment variables instead."
     )
     parser.add_argument(
         "--access-key-file",
@@ -272,20 +270,31 @@ def main():
         help="Comma-separated list of allowed origins for Origin header validation (env: ALLOWED_ORIGINS)"
     )
     parser.add_argument(
+        "--allowed-hosts",
+        type=str,
+        default=os.environ.get("ALLOWED_HOSTS", ""),
+        help="Comma-separated list of additional trusted Host authorities (env: ALLOWED_HOSTS)"
+    )
+    parser.add_argument(
         "--version",
         "-v",
         action="version",
-        version="%(prog)s 1.0.0"
+        version="%(prog)s 1.2.0"
     )
     
-    args = parser.parse_args()
+    # Reject the removed credential flags before argparse: its "unrecognized
+    # arguments" error would echo the credential values to stderr.
+    removed = {"--access-key-id", "--access-key-secret"}
+    for token in sys.argv[1:]:
+        if token.split("=", 1)[0] in removed:
+            parser.exit(
+                2,
+                "error: --access-key-id/--access-key-secret were removed; "
+                "use the ACCESS_KEY_ID/ACCESS_KEY_SECRET environment variables "
+                "or --access-key-file\n",
+            )
 
-    if args.access_key_secret or args.access_key_id:
-        logger.warning(
-            "DEPRECATED: --access-key-id and --access-key-secret CLI flags are deprecated. "
-            "Use --access-key-file or environment variables (ACCESS_KEY_ID, ACCESS_KEY_SECRET) instead. "
-            "CLI credentials are visible in process listings (ps aux)."
-        )
+    args = parser.parse_args()
     # NOTE: sys.argv reassignment does not hide credentials from /proc/PID/cmdline on Linux.
     sys.argv = [sys.argv[0]]
 
@@ -327,9 +336,6 @@ def main():
         except (OSError, json.JSONDecodeError) as e:
             logger.error(f"Failed to read access key file {args.access_key_file}: {e}")
             sys.exit(1)
-
-    access_key_id = access_key_id or args.access_key_id
-    access_key_secret = access_key_secret or args.access_key_secret
 
     if args.port < 1 or args.port > 65535:
         logger.error(f"Invalid port: {args.port}. Must be between 1 and 65535.")
@@ -395,7 +401,7 @@ def main():
         
         # 兼容性配置
         "access_secret_key": access_key_secret,  # 兼容旧字段名
-        "original_settings": Configs({k: v for k, v in vars(args).items() if k not in ("access_key_id", "access_key_secret")}),
+        "original_settings": Configs(vars(args)),
 
         # ACK kubectl 配置
         "kubeconfig_mode": args.kubeconfig_mode or os.getenv("KUBECONFIG_MODE", "ACK_PUBLIC"),
@@ -408,7 +414,7 @@ def main():
     if args.transport in ("http", "sse") and args.host not in ("127.0.0.1", "localhost", "::1"):
         logger.warning(
             f"Binding to non-loopback address {args.host} without authentication configured. "
-            f"This exposes the server to the network. Use --allowed-origins to restrict access."
+            "Use an authenticated reverse proxy and configure trusted Hosts and Origins."
         )
 
     # 验证必要的配置
@@ -428,9 +434,8 @@ def main():
     logger.info(f"Starting AlibabaCloud Container Service Main MCP Server{mode_str}")
     logger.info(f"Region: {settings_dict['region_id']}")
 
-    # 记录敏感信息（隐藏部分内容）
     if settings_dict.get('access_key_id'):
-        logger.info(f"Access Key ID: {settings_dict['access_key_id'][:8]}***")
+        logger.info("Access Key ID: ***")
 
     try:
         # Create the main MCP server with proxy mounts
@@ -446,23 +451,23 @@ def main():
         if args.transport == "stdio":
             logger.info("Starting stdio server...")
             main_server.run()
-        elif args.transport == "http" or args.transport == "sse":
-            # Parse allowed origins for Origin header validation
-            allowed_origins = (
-                [o.strip() for o in args.allowed_origins.split(",") if o.strip()] if args.allowed_origins else []
+        elif args.transport in ("http", "sse"):
+            security = TransportSecuritySettings(
+                bind_host=args.host,
+                allowed_hosts=[value.strip() for value in args.allowed_hosts.split(",") if value.strip()],
+                allowed_origins=[value.strip() for value in args.allowed_origins.split(",") if value.strip()],
             )
-
-            logger.info(f"Origin validation enabled with allowed origins: {allowed_origins}")
-            main_server.add_middleware(TransportSecurityMiddleware(
-                settings=TransportSecuritySettings(
-                    enable_dns_rebinding_protection=True,
-                    allowed_origins=allowed_origins,
-                )))
+            logger.info(
+                "HTTP header validation enabled (Host: {}; Origin: {})",
+                "default plus configured entries" if security.allowed_hosts else "bind-based default",
+                "configured allowlist" if security.allowed_origins else "bind-based default",
+            )
             logger.info(f"Server will be available at http://{args.host}:{args.port}")
             main_server.run(
                 transport=args.transport,
                 host=args.host,
                 port=args.port,
+                middleware=[Middleware(TransportSecurityMiddleware, settings=security)],
             )
 
     except KeyboardInterrupt:

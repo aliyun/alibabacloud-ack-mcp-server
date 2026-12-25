@@ -91,6 +91,51 @@ async def test_query_prometheus_instant(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_query_prometheus_error_texts_are_redacted(monkeypatch):
+    _, tools = make_handler_and_tools()
+    tool = tools["query_prometheus"]
+
+    ctx = FakeContext({
+        "config": {"region_id": "cn-hangzhou"},
+        "providers": {"prometheus_endpoints": {"c-1": "http://prom.example.com"}},
+    })
+
+    import httpx
+
+    def make_client(exc):
+        class RaisingClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, exc_type, exc_val, tb):
+                return False
+            async def get(self, url, params=None):
+                raise exc
+        return RaisingClient()
+
+    request = httpx.Request("GET", "http://prom.example.com/api/v1/query")
+    response = httpx.Response(
+        500, request=request,
+        text='upstream failed, see https://internal.example.com/api/v1/query?token=SECRET123',
+    )
+
+    monkeypatch.setattr(
+        module_under_test.httpx, "AsyncClient",
+        lambda timeout=60.0: make_client(httpx.HTTPStatusError("boom", request=request, response=response)),
+    )
+    res = await tool(ctx, cluster_id="c-1", promql="up", start_time=None, end_time=None, step=None)
+    assert "SECRET123" not in res["error"]["error_message"]
+    assert "https://***/" in res["error"]["error_message"]
+
+    monkeypatch.setattr(
+        module_under_test.httpx, "AsyncClient",
+        lambda timeout=60.0: make_client(Exception("connect failed to https://internal.example.com/api/v1/query?token=SECRET123")),
+    )
+    res = await tool(ctx, cluster_id="c-1", promql="up", start_time=None, end_time=None, step=None)
+    assert "SECRET123" not in res["error"]["error_message"]
+    assert "https://***/" in res["error"]["error_message"]
+
+
+@pytest.mark.asyncio
 async def test_query_prometheus_range(monkeypatch):
     _, tools = make_handler_and_tools()
     tool = tools["query_prometheus"]

@@ -24,7 +24,7 @@ If release name contains chart name it will be used as a full name.
 Create chart name and version as used by the chart label.
 */}}
 {{- define "ack-mcp-server.chart" -}}
-{{- printf "%s-%s" "ack-mcp-server" "0.1.0" | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- printf "%s-%s" "ack-mcp-server" .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
@@ -33,7 +33,7 @@ Common labels
 {{- define "ack-mcp-server.labels" -}}
 helm.sh/chart: {{ include "ack-mcp-server.chart" . }}
 {{ include "ack-mcp-server.selectorLabels" . }}
-app.kubernetes.io/version: "1.16.0"
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ default "Helm" (and .Release .Release.Service) }}
 {{- end }}
 

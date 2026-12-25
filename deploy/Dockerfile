@@ -1,4 +1,8 @@
 
+# kubectl source image (BuildKit does not expand variables in COPY --from,
+# so the pinned image is pulled as a named stage instead)
+ARG KUBECTL_VERSION=v1.38.0
+
 # Stage 1: Builder - Install dependencies
 FROM --platform=$TARGETPLATFORM python:3.12-slim as builder
 
@@ -19,7 +23,10 @@ COPY requirements.txt pyproject.toml ./
 # if the requirements.txt changes.
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Stage 2: Final image - Create the production image
+# Stage 2: kubectl image - official, version-pinned source for the kubectl binary
+FROM registry.k8s.io/kubectl:${KUBECTL_VERSION} AS kubectl-image
+
+# Stage 3: Final image - Create the production image
 FROM --platform=$TARGETPLATFORM python:3.12-slim
 
 # multi arch build
@@ -37,28 +44,21 @@ COPY src/ ./src/
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
+# Upgrade pip in the final image to pick up security fixes (CVE-2025-8869, CVE-2026-1703,
+# CVE-2026-13346, CVE-2026-3219, CVE-2026-6357, CVE-2026-8643)
+RUN pip install --no-cache-dir --upgrade "pip==26.3.1"
+
 # Install kubectl and other required tools
-# Install wget and other dependencies needed for kubectl
+# Install runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    wget \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Install kubectl with multi-arch support
-RUN set -ex; \
-    # Determine architecture for kubectl download
-    case "${TARGETARCH}" in \
-        amd64) KUBECTL_ARCH="amd64" ;; \
-        arm64) KUBECTL_ARCH="arm64" ;; \
-        *) echo "Unsupported architecture: ${TARGETARCH}" && exit 1 ;; \
-    esac; \
-    # Download and install kubectl
-    KUBECTL_VERSION=$(wget -qO- https://dl.k8s.io/release/stable.txt) && \
-    wget -O kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${KUBECTL_ARCH}/kubectl" && \
-    chmod +x kubectl && \
-    mv kubectl /usr/local/bin/ && \
-    # Verify kubectl installation
-    kubectl version --client
+# Install kubectl by copying from the named kubectl stage
+COPY --from=kubectl-image /bin/kubectl /usr/local/bin/kubectl
+
+# Verify kubectl installation
+RUN kubectl version --client
 
 # Create a non-root user for security
 # Create user with home directory and proper permissions

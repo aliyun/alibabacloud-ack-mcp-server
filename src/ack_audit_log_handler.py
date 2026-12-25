@@ -16,14 +16,16 @@ try:
         ErrorModel,
         AuditLogErrorCodes,
         GetCurrentTimeOutput,
-        ExecutionLog
+        ExecutionLog,
+        redact_url
     )
 except ImportError:
     from models import (
         ErrorModel,
         GetCurrentTimeOutput,
         ExecutionLog,
-        enable_execution_log_ctx
+        enable_execution_log_ctx,
+        redact_url,
     )
 
 
@@ -383,7 +385,7 @@ class ACKAuditLogHandler:
             return region, request_id, None
 
         except Exception as e:
-            error_msg = f"Failed to get cluster region for {cluster_id}: {str(e)}"
+            error_msg = redact_url(f"Failed to get cluster region for {cluster_id}: {str(e)[:500]}")
             logger.error(error_msg)
             return None, request_id, error_msg
 
@@ -536,28 +538,30 @@ class ACKAuditLogHandler:
                 execution_log.duration_ms = int(time.time() * 1000) - start_ms
                 
                 # Add execution_log to result
-                result["execution_log"] = execution_log
+                if enable_execution_log_ctx.get(): result["execution_log"] = execution_log
                 return result
                 
             except Exception as e:
-                logger.error(f"Failed to query audit logs: {e}")
+                logger.error(redact_url(f"Failed to query audit logs: {str(e)[:500]}"))
                 raise
 
         except Exception as e:
-            # Return error message in the expected format
-            execution_log.error = str(e)
-            execution_log.messages.append(f"Operation failed: {str(e)}")
+            # Return error message in the expected format; upstream exception
+            # text can carry endpoints or query tokens, so redact and cap it.
+            safe_error = redact_url(f"{type(e).__name__}: {e}"[:500])
+            execution_log.error = safe_error
+            execution_log.messages.append(f"Operation failed: {safe_error}")
             execution_log.end_time = datetime.utcnow().isoformat() + "Z"
             execution_log.duration_ms = int(time.time() * 1000) - start_ms
             execution_log.metadata = {
                 "error_type": type(e).__name__,
                 "failure_stage": "query_audit_log_operation"
             }
-            
+
             return {
-                "error": str(e),
+                "error": safe_error,
                 "params": params,
-                "execution_log": execution_log
+                **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
             }
 
     def _parse_single_time(self, time_str: str, default_hours: int = 24) -> datetime:
@@ -648,8 +652,15 @@ class ACKAuditLogHandler:
             # 从response.body获取日志数据（直接是数组）
             try:
                 if hasattr(response, 'body') and response.body:
-                    # response.body 直接就是日志数组
-                    logs_data = response.body if isinstance(response.body, list) else []
+                    body = response.body
+                    if isinstance(body, list):
+                        logs_data = body
+                    elif isinstance(getattr(body, 'data', None), list):
+                        logs_data = body.data
+                    elif isinstance(getattr(body, 'logs', None), list):
+                        logs_data = body.logs
+                    else:
+                        logs_data = []
                     for log_entry in logs_data:
                         # 解析日志条目，字段都是字符串格式的JSON
                         log_data = {}
@@ -720,8 +731,12 @@ class ACKAuditLogHandler:
 
                         entries.append(log_data)
             except Exception as e:
-                execution_log.messages.append(f"Failed to parse response body, response: {response}, error: {e}")
-                logger.warning(f"Failed to parse response body, response: {response}, error: {e}")
+                # The raw response may embed the endpoint or query tokens; keep
+                # a fixed, redacted, length-capped message instead of dumping it.
+                parse_error = redact_url(f"Failed to parse response body: {str(e)[:500]}")
+                if execution_log is not None:
+                    execution_log.messages.append(parse_error)
+                logger.warning(parse_error)
 
             return {
                 "provider_query": query,
@@ -741,7 +756,7 @@ class ACKAuditLogHandler:
                     "status": "failed",
                     "error": str(e)
                 })
-            logger.error(f"SLS query failed: {e}")
+            logger.error(redact_url(f"SLS query failed: {str(e)[:500]}"))
             raise
 
     def _build_query(self, params: Dict[str, Any]) -> str:
@@ -792,5 +807,6 @@ class ACKAuditLogHandler:
             # 此集群没有开启审计日志功能
             return None, None, request_id, "Audit logging is not enabled for this cluster. Please enable it in the cluster console by navigating to Security → Audit on the left sidebar."
         except Exception as error:
-            logger.error(error)
-            return None, None, request_id, str(error)
+            safe_error = redact_url(str(error)[:500])
+            logger.error(safe_error)
+            return None, None, request_id, safe_error

@@ -16,6 +16,7 @@ from models import (
     PromQLSample,
     ExecutionLog,
     enable_execution_log_ctx,
+    redact_url,
 )
 
 
@@ -274,7 +275,7 @@ class PrometheusHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="InvalidPromQL", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
 
             endpoint = self._resolve_prometheus_endpoint(ctx, cluster_id, execution_log)
@@ -289,7 +290,7 @@ class PrometheusHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="MissingEndpoint", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
 
             has_range = bool(start_time and end_time)
@@ -301,7 +302,7 @@ class PrometheusHandler:
                 if step:
                     params["step"] = step
 
-            execution_log.messages.append(f"Calling Prometheus API: {url} with params: {params}")
+            execution_log.messages.append(f"Calling Prometheus API: {redact_url(url)} with params: {params}")
 
             # Call Prometheus API with execution logging
             api_start = int(time.time() * 1000)
@@ -319,7 +320,7 @@ class PrometheusHandler:
                 # Concise logging for success
                 execution_log.api_calls.append({
                     "api": "PrometheusQuery",
-                    "endpoint": url,
+                    "endpoint": redact_url(url),
                     "cluster_id": cluster_id,
                     "duration_ms": api_duration,
                     "status": "success",
@@ -329,10 +330,10 @@ class PrometheusHandler:
                 
             except httpx.HTTPStatusError as e:
                 api_duration = int(time.time() * 1000) - api_start
-                error_msg = f"Prometheus API error: {e.response.status_code} - {e.response.text}"
+                error_msg = redact_url(f"Prometheus API error: {e.response.status_code} - {e.response.text[:500]}")
                 execution_log.api_calls.append({
                     "api": "PrometheusQuery",
-                    "endpoint": url,
+                    "endpoint": redact_url(url),
                     "cluster_id": cluster_id,
                     "duration_ms": api_duration,
                     "status": "failed",
@@ -349,14 +350,14 @@ class PrometheusHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="PrometheusAPIError", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
             except Exception as e:
                 api_duration = int(time.time() * 1000) - api_start
-                error_msg = f"Failed to query Prometheus: {str(e)}"
+                error_msg = redact_url(f"Failed to query Prometheus: {str(e)[:500]}")
                 execution_log.api_calls.append({
                     "api": "PrometheusQuery",
-                    "endpoint": url,
+                    "endpoint": redact_url(url),
                     "cluster_id": cluster_id,
                     "duration_ms": api_duration,
                     "status": "failed",
@@ -371,7 +372,7 @@ class PrometheusHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="QueryFailed", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
 
             # 直接透传 Prometheus 的 status/data，但补充兼容所需的 resultType/result 展示
@@ -416,7 +417,7 @@ class PrometheusHandler:
             }
             return {
                 "error": ErrorModel(error_code="UnknownError", error_message=str(e)).model_dump(),
-                "execution_log": execution_log
+                **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
             }
 
     async def query_prometheus_metric_guidance(
@@ -453,7 +454,7 @@ class PrometheusHandler:
                 }
                 return {
                     "error": ErrorModel(error_code="GuidanceNotInitialized", error_message=error_msg).model_dump(),
-                    "execution_log": execution_log
+                    **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
                 }
 
             metrics: List[MetricDefinition] = []
@@ -543,7 +544,7 @@ class PrometheusHandler:
             }
             return {
                 "error": ErrorModel(error_code="GuidanceQueryError", error_message=f"Error querying guidance data: {str(e)}").model_dump(),
-                "execution_log": execution_log
+                **({"execution_log": execution_log} if enable_execution_log_ctx.get() else {})
             }
 
 def _get_cs_client(ctx: Context, region_id: str):

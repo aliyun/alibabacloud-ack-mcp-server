@@ -4,9 +4,39 @@ from enum import Enum
 from typing import Optional, List, Dict, Any
 from loguru import logger
 import contextvars
+import re
 
 # Context variable to control execution_log output per request/handler
 enable_execution_log_ctx = contextvars.ContextVar('enable_execution_log', default=False)
+
+_URL_RE = re.compile(r'https?://[^\s"\']+', re.IGNORECASE)
+
+
+def redact_url(url: str) -> str:
+    """Mask host tokens, query strings, and fragments so logged URLs cannot leak embedded access tokens."""
+    def _redact(match: re.Match) -> str:
+        raw = match.group(0)
+        scheme, _, rest = raw.partition("://")
+        host, slash, tail = rest.partition("/")
+        path_and_query, hash_sep, _fragment = tail.partition("#")
+        path, question, _query = path_and_query.partition("?")
+        redacted_path = "/".join("***" if len(seg) > 16 else seg for seg in path.split("/"))
+        return (
+            f"{scheme.lower()}://***{slash}{redacted_path}"
+            + ("?***" if question else "")
+            + ("#***" if hash_sep else "")
+        )
+    return _URL_RE.sub(_redact, url)
+
+
+def _redact_obj(obj: Any) -> Any:
+    if isinstance(obj, str):
+        return redact_url(obj)
+    if isinstance(obj, list):
+        return [_redact_obj(item) for item in obj]
+    if isinstance(obj, dict):
+        return {key: _redact_obj(value) for key, value in obj.items()}
+    return obj
 
 
 class ExecutionLog(BaseModel):
@@ -24,10 +54,19 @@ class ExecutionLog(BaseModel):
     error: Optional[str] = Field(None, description="Error message if execution failed")
     metadata: Dict[str, Any] = Field(default_factory=dict, description="Additional context-specific metadata")
 
+    @model_serializer(mode='wrap', when_used='always')
+    def _serialize_redacted(self, serializer, info):
+        # Serialized execution logs (tool responses, dict error bodies) get the
+        # same URL redaction as the logger, so opt-in diagnostics never echo
+        # raw endpoint URLs or query strings to the caller.
+        return _redact_obj(serializer(self))
+
     def log_to_logger(self):
         """Log ExecutionLog details to logger for monitoring and debugging"""
-        # Build complete log data with all fields
-        log_data = {
+        if not enable_execution_log_ctx.get():
+            return
+        # Build complete log data with all fields, redacting embedded URLs
+        log_data = _redact_obj({
             "tool_call_id": self.tool_call_id,
             "start_time": self.start_time,
             "end_time": self.end_time,
@@ -37,7 +76,7 @@ class ExecutionLog(BaseModel):
             "warnings": self.warnings,
             "error": self.error,
             "metadata": self.metadata
-        }
+        })
         
         # Choose log level based on execution status
         if self.error:

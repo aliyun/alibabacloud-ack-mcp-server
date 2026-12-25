@@ -46,6 +46,125 @@ class DummyCompleted:
         self.stderr = stderr
 
 
+@pytest.mark.parametrize("allow_write", [False, True])
+@pytest.mark.parametrize("options", [
+    ("-s", "placeholder"),
+    ("-s=placeholder",),
+    ("-splaceholder",),
+    ("-As", "placeholder"),
+    ("-fs", "http://evil.example:8080"),
+    ("-Rs", "placeholder"),
+    ("-fsecret.yaml",),
+    ("--server", "placeholder"),
+    ("--certificate-authority", "placeholder"),
+    ("--tls-server-name=placeholder",),
+    ("--tls_server_name=placeholder",),
+    ("--kubeconfig=placeholder",),
+    ("--as-uid=placeholder",),
+    ("--as-user-extra=placeholder",),
+    ("--proxy-url=placeholder",),
+    ("--as_uid=placeholder",),
+])
+def test_runner_rejects_connection_overrides(monkeypatch, allow_write, options):
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("Forbidden arguments reached subprocess.run")
+
+    monkeypatch.setattr(module_under_test.subprocess, "run", unexpected_run)
+    runner = module_under_test.KubectlRunner("unused-kubeconfig", allow_write=allow_write)
+
+    result = runner.run("get", "pods", *options)
+
+    assert result["exit_code"] == 1
+    assert result["stdout"] == ""
+    assert result["stderr"].startswith("Forbidden flag(s) not allowed:")
+
+
+@pytest.mark.parametrize(("allow_write", "args"), [
+    # kubectl accepts global flags before the subcommand, which would bypass
+    # every tokens[0]-based check; leading flags are rejected outright.
+    (True, ("--namespace", "default", "config", "view", "--minify", "--flatten")),
+    (True, ("-n", "default", "port-forward", "pod/pod", "8888:80")),
+    (False, ("-v=8", "get", "pods")),
+])
+def test_runner_rejects_leading_global_flags(monkeypatch, allow_write, args):
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("Leading global flag reached subprocess.run")
+
+    monkeypatch.setattr(module_under_test.subprocess, "run", unexpected_run)
+    runner = module_under_test.KubectlRunner("unused-kubeconfig", allow_write=allow_write)
+
+    result = runner.run(*args)
+
+    assert result["exit_code"] == 1
+    assert "Global flags before the subcommand" in result["stderr"]
+
+
+@pytest.mark.parametrize(("allow_write", "args"), [
+    # pflag consumes a `--` right after a value-taking flag as that flag's
+    # value, so the tokens after it are live flags; the guard must fail closed.
+    (False, ("get", "pods", "-o", "--", "-s=placeholder")),
+    (False, ("get", "pods", "--output", "--", "-s=placeholder")),
+    (True, ("get", "pods", "-o", "--", "-s=placeholder")),
+])
+def test_runner_rejects_dashdash_consumed_as_flag_value(monkeypatch, allow_write, args):
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("Ambiguous '--' form reached subprocess.run")
+
+    monkeypatch.setattr(module_under_test.subprocess, "run", unexpected_run)
+    runner = module_under_test.KubectlRunner("unused-kubeconfig", allow_write=allow_write)
+
+    result = runner.run(*args)
+
+    assert result["exit_code"] == 1
+    assert "Ambiguous '--'" in result["stderr"]
+
+
+@pytest.mark.parametrize(("allow_write", "args"), [
+    (False, ("get", "pods", "-A", "-o", "json")),
+    (False, ("get", "pods", "-n", "kube-system", "-l=app=stats")),
+    (False, ("get", "pods", "-n=kube-system")),
+    (False, ("get", "pods", "-ojson")),
+    (False, ("get", "pods", "-nmonitoring-system")),
+    (False, ("get", "pods", "-Anmonitoring-system")),
+    (False, ("get", "pods", "-A", "-w")),
+    (False, ("get", "pods", "-R")),
+    (False, ("logs", "pod", "-f", "-p")),
+    # After kubectl's `--` separator everything is positional, including a
+    # token that would look like a forbidden kubectl flag.
+    (False, ("get", "pods", "--", "-s=placeholder")),
+    (True, ("exec", "pod", "-c", "container", "--", "grep", "-iv")),
+    (True, ("exec", "pod", "--container", "x", "--", "env")),
+    # exec's -q/--quiet are no-value booleans: they must not be mistaken for
+    # value-taking flags that swallow the `--` separator.
+    (True, ("exec", "pod", "--quiet", "--", "env")),
+    (True, ("exec", "pod", "-q", "--", "env")),
+    (True, ("apply", "-f", "manifest.yaml")),
+    (True, ("apply", "-fmanifest.yaml")),
+    (True, ("exec", "pod", "--", "grep", "-iv")),
+])
+def test_runner_preserves_allowed_options(monkeypatch, allow_write, args):
+    def fake_run(argv, **kwargs):
+        assert argv == ["kubectl", *args]
+        assert kwargs["shell"] is False
+        assert kwargs["env"]["KUBECONFIG"] == "trusted-kubeconfig"
+        return DummyCompleted()
+
+    monkeypatch.setattr(module_under_test.subprocess, "run", fake_run)
+    runner = module_under_test.KubectlRunner("trusted-kubeconfig", allow_write=allow_write)
+
+    assert runner.run(*args)["exit_code"] == 0
+
+
+def test_runner_preserves_readonly_write_guard(monkeypatch):
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("Write command reached subprocess.run in read-only mode")
+
+    monkeypatch.setattr(module_under_test.subprocess, "run", unexpected_run)
+    runner = module_under_test.KubectlRunner("unused-kubeconfig")
+
+    assert "not allowed in read-only mode" in runner.run("apply", "-f", "manifest.yaml")["stderr"]
+
+
 @pytest.mark.asyncio
 async def test_kubectl_tool_success(monkeypatch):
     def fake_run(*args, **kwargs):
@@ -441,3 +560,99 @@ async def test_write_command_blocked_in_readonly_mode(monkeypatch):
     assert result.exit_code == 0
     assert result.stdout == "pods found"
 
+
+@pytest.mark.parametrize("allow_write", [False, True])
+@pytest.mark.parametrize("tokens", [
+    ["config", "view", "--raw"],
+    ["config", "set-cluster", "evil", "--server=https://evil.example"],
+    ["proxy", "--port=8001"],
+    ["patch", "pod", "p", "-p", "--", "--server", "https://evil.example"],
+    ["get", "pods", "--username=admin"],
+    ["get", "pods", "--password=supersecret"],
+])
+def test_kubectl_blocks_config_proxy_patch_dash_p_and_basic_auth(allow_write, tokens):
+    runner = module_under_test.KubectlRunner("/tmp/fake-kubeconfig", allow_write=allow_write)
+    err = runner._check_security(tokens)
+    assert err is not None
+
+
+def test_kubectl_forbidden_flag_error_does_not_echo_secret_values():
+    runner = module_under_test.KubectlRunner("/tmp/fake-kubeconfig", allow_write=False)
+    for tokens, secret in [
+        (["get", "pods", "--token=SUPER_SECRET_TOKEN_XYZ"], "SUPER_SECRET_TOKEN_XYZ"),
+        (["get", "pods", "--password=MY_SECRET_PASS"], "MY_SECRET_PASS"),
+        (["get", "pods", "-shttps://evil.example/secret-path"], "evil.example"),
+    ]:
+        err = runner._check_security(tokens)
+        assert err is not None
+        assert secret not in err
+
+
+
+def test_rejected_command_not_echoed_in_execution_log():
+    from models import ExecutionLog
+
+    server = FakeServer()
+    handler = module_under_test.KubectlHandler(server, {"allow_write": True})
+    log = ExecutionLog()
+
+    result = handler.run_command("get pods --token=SUPER_SECRET_TOKEN_XYZ", "unused", 30, log)
+
+    assert result["exit_code"] == 1
+    assert "SUPER_SECRET_TOKEN_XYZ" not in result["stderr"]
+    record = log.api_calls[-1]
+    assert record["command"] == "get pods --token=***"
+    assert "SUPER_SECRET_TOKEN_XYZ" not in str(log.api_calls)
+
+
+def test_redact_command_masks_secret_flag_values():
+    redact = module_under_test._redact_command
+    assert redact("get pods --token=SUPER_SECRET_TOKEN_XYZ") == "get pods --token=***"
+    assert redact("get pods --token SUPER_SECRET_TOKEN_XYZ") == "get pods --token ***"
+    assert redact("create secret generic s --from-literal=password=hunter2") == \
+        "create secret generic s --from-literal=***"
+    assert redact("create secret generic s --from-literal password=hunter2") == \
+        "create secret generic s --from-literal ***"
+    assert redact("get pods -shttps://evil.example:8080") == "get pods -s***"
+    assert redact("get pods -s https://evil.example:8080") == "get pods -s ***"
+    assert redact("logs pod -f -p") == "logs pod -f -p"
+    assert redact('exec pod -- grep -iv "two words"') == 'exec pod -- grep -iv "two words"'
+
+
+def test_redact_command_fails_closed_on_unparseable_input():
+    assert module_under_test._redact_command("get pods --token=SECRET 'oops") == \
+        "<redacted: unparseable command>"
+
+
+@pytest.mark.asyncio
+async def test_invalid_cluster_id_response_masks_command():
+    _, tool = make_handler_and_tool()
+    ctx = FakeContext(None)
+
+    result = await tool(ctx, command="get pods --token=SUPER_SECRET_TOKEN_XYZ", cluster_id="not-a-cluster-id")
+
+    assert result.exit_code == 1
+    assert result.command == "get pods --token=***"
+    assert "SUPER_SECRET_TOKEN_XYZ" not in str(result.model_dump())
+
+
+def test_redact_command_masks_secret_subcommand_value_flags():
+    redact = module_under_test._redact_command
+    assert redact("create secret docker-registry reg --docker-password=hunter2") == \
+        "create secret docker-registry reg --docker-password=***"
+    assert redact("create secret docker-registry reg --docker-password hunter2") == \
+        "create secret docker-registry reg --docker-password ***"
+    assert redact("create deployment app --env=PASSWORD=hunter2") == \
+        "create deployment app --env=***"
+    assert redact("create deployment app --env PASSWORD=hunter2") == \
+        "create deployment app --env ***"
+
+
+def test_redact_command_masks_patch_payload():
+    redact = module_under_test._redact_command
+    payload = '{"stringData":{"password":"hunter2"}}'
+    assert redact(f'patch secret x --patch {payload}') == "patch secret x --patch ***"
+    assert redact(f'patch secret x -p {payload}') == "patch secret x -p ***"
+    assert redact(f"patch secret x -p{payload}") == "patch secret x -p***"
+    # -p is a boolean for logs, so it must not swallow the next token there.
+    assert redact("logs pod -p --timestamps") == "logs pod -p --timestamps"
